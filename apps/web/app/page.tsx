@@ -1,4 +1,4 @@
-import { Cable } from 'lucide-react'
+import { ArrowRight, Cable } from 'lucide-react'
 import { HeroSetupPrompt } from '../components/public-site/copy'
 import { PublicShell, JsonLd } from '../components/public-site/shell'
 import { Demo } from '../components/public-site/demo'
@@ -90,6 +90,17 @@ export default function Home() {
             />
           </div>
         </section>
+        <nav className="apub-wrap apub-home-guides" aria-labelledby="setup-guides">
+          <div className="apub-guide-heading">
+            <h2 id="setup-guides">Setup guides</h2>
+            <a href="/docs/">All documentation</a>
+          </div>
+          <div className="apub-guide-links">
+            <a href="/docs/quickstart/">Quickstart <ArrowRight size={17} aria-hidden="true" /></a>
+            <a href="/integrations/codex/">OpenAI Codex <ArrowRight size={17} aria-hidden="true" /></a>
+            <a href="/integrations/claude-code/">Claude Code <ArrowRight size={17} aria-hidden="true" /></a>
+          </div>
+        </nav>
         <div className="apub-band" id="how-it-works">
           <div className="apub-wrap">
             <Demo />
@@ -105,15 +116,6 @@ export default function Home() {
               </details>
             ))}
           </div>
-        </section>
-        <section className="apub-wrap apub-home-guides" aria-labelledby="setup-guides">
-          <h2 id="setup-guides">Setup guides</h2>
-          <nav aria-label="Setup guides">
-            <a href="/docs/quickstart/">Quickstart</a>
-            <a href="/integrations/codex/">Codex</a>
-            <a href="/integrations/claude-code/">Claude Code</a>
-            <a href="/docs/">All documentation</a>
-          </nav>
         </section>
       </main>
     </PublicShell>
