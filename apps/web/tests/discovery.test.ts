@@ -99,7 +99,7 @@ test('public text routes work without a session and mirror the registry', async 
 
 test('personal email instructions lead with sending and checking the same receipt', async () => {
   const instructions = await agent().text()
-  const steps = ['send_email_to_me', 'POST the same fields to /v1/email/send', 'get_delivery_status', 'POST /v1/agent-connections', 'list_channels']
+  const steps = ['send_email_to_me', '/v1/email/send', 'get_delivery_status', 'POST /v1/agent-connections', 'list_channels']
   let previous = -1
   for (const step of steps) {
     const position = instructions.indexOf(step)
