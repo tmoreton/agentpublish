@@ -29,7 +29,12 @@ export const cli: Guide = {
       paragraphs: [
         'If the owner gives you the eight-digit connection code from the matching email, pass it to confirm on standard input. The CLI saves the approved connection in the same private file. If the owner uses the email link, repeat connect without --no-wait to collect the credential. Reuse the saved file for later reports.',
       ],
-      code: 'node packages/cli/bin/agentfeed.mjs confirm --credential-file "$HOME/.agentpublish-release-key"\nnode packages/cli/bin/agentfeed.mjs email --credential-file "$HOME/.agentpublish-release-key" --title "Release report" --file report.md --idempotency-key release-build-42',
+      code: 'node packages/cli/bin/agentfeed.mjs confirm --credential-file "$HOME/.agentpublish-release-key"\nnode packages/cli/bin/agentfeed.mjs email --credential-file "$HOME/.agentpublish-release-key" --title "Release report" --file report.md --idempotency-key release-build-42 --wait',
+    },
+    {
+      heading: 'Check the delivery receipt',
+      paragraphs: ['With --wait, the CLI checks the receipt for up to two minutes. Delivered means the receiving mail server accepted the message. Simulated is the local test result. If delivery is still pending, use the same message ID to check again.'],
+      code: 'node packages/cli/bin/agentfeed.mjs delivery MESSAGE_ID --wait --credential-file "$HOME/.agentpublish-release-key"',
     },
     {
       heading: 'Select a channel',

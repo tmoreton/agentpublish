@@ -72,7 +72,7 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   assert.equal((await f.call('/v1/email/send', { ...mail, blocks: [{ type:'attachment', attachment_id:'fixture' }] }, headers)).status, 403);
   for (const path of ['/v1/posts/' + receipt.message_id, '/v1/feed', '/v1/channels', '/v1/channels/' + connected.channel_id,
     '/v1/channels/' + connected.channel_id + '/posts', '/v1/posts/' + receipt.message_id + '/replies',
-    '/v1/attachments/fixture/download','/v1/workspaces','/v1/me/export','/v1/public/fixture/posts']) {
+    '/v1/attachments/fixture/download','/v1/workspaces','/v1/me/export','/v1/public/fixture/posts','/v1/agents/' + connected.agent_id]) {
     assert.equal((await f.call(path, undefined, headers, 'GET')).status, 403, path);
   }
   for (const path of ['/v1/posts','/v1/attachments/upload','/v1/channels','/v1/agents','/v1/posts/' + receipt.message_id + '/replies'])
@@ -81,6 +81,11 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   const challenge = await (await f.call('/auth/start', { email })).json();
   const login = await f.call('/auth/verify', { email, challenge: challenge.challenge, code: challenge.dev_code });
   const cookie = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+  const agentPath = '/v1/agents/' + connected.agent_id;
+  assert.equal((await f.call(agentPath, undefined, {}, 'GET')).status, 401);
+  assert.equal((await (await f.call(agentPath, undefined, cookie, 'GET')).json()).id, connected.agent_id);
+  const workspace = await (await f.call('/v1/workspaces', { name: 'Other workspace' }, cookie)).json();
+  assert.equal((await f.call(agentPath, undefined, { ...cookie, 'X-Workspace-Id': workspace.id }, 'GET')).status, 404);
   const keyPath = '/v1/agents/' + connected.agent_id + '/credentials';
   assert.deepEqual((await (await f.call(keyPath, undefined, cookie, 'GET')).json()).items[0].scopes, scopes);
   assert.equal((await f.call(keyPath, { scopes:['read','publish','update'] }, cookie)).status, 400);
@@ -159,8 +164,9 @@ test('mailbox approval creates one private inbox agent and permits a retry witho
   assert.equal((await poll()).status, 202);
   assert.equal(await f.store.get('email:' + hash(email), 'meta'), undefined);
   const approvals = await Promise.all(Array.from({ length: 4 }, () => f.post('/approve', { verification_token })));
-  for (const r of approvals) assert.deepEqual(await r.json(), { status: 'approved' });
   const connected = await (await poll()).json();
+  for (const r of approvals) assert.deepEqual(await r.json(), { status: 'approved', agent_id: connected.agent_id });
+  assert.equal((await (await f.post('/review', { verification_token })).json()).agent_id, connected.agent_id);
   assert.equal(connected.status, 'connected');
   assert.match(connected.api_key, /^af_[A-Za-z0-9_-]{43}$/);
   assert.deepEqual(await (await poll()).json(), connected);

@@ -80,12 +80,12 @@ agentConnections.post('/', async (c) => {
 
 agentConnections.post('/review', async (c) => {
   const { verification_token } = await input(c, connectionReviewInput);
-  const { email, agent_name, request_id, expires_at, status } = await forReview(c.get('store'), verification_token);
-  return c.json({ email, agent_name, request_id, expires_at, scopes, status });
+  const { email, agent_name, agent_id, request_id, expires_at, status } = await forReview(c.get('store'), verification_token);
+  return c.json({ email, agent_name, request_id, expires_at, scopes, status, ...(status === 'approved' && { agent_id }) });
 });
 
 async function approve(store: Store, request: Row) {
-  if (request.status === 'approved') return;
+  if (request.status === 'approved') return request.agent_id as string;
   const emailPk = 'email:' + hash(request.email);
   const suppressionPk = suppressKey(request.email);
   const [binding, suppression] = await Promise.all([profile(store, emailPk), profile(store, suppressionPk)]);
@@ -97,9 +97,9 @@ async function approve(store: Store, request: Row) {
   const tombstone = await profile(store, tombstonePk);
   if (tombstone?.deleted_at >= request.created) gone();
   await provisionUser(store, user);
-  await atomic(async () => {
+  return atomic(async () => {
     const current = await fresh(store, request.pk);
-    if (current.status === 'approved') return;
+    if (current.status === 'approved') return current.agent_id as string;
     const [owner, account, deleted] = await Promise.all([
       profile(store, emailPk), required(store, userPk(user.id)), profile(store, tombstonePk),
     ]);
@@ -136,6 +136,7 @@ async function approve(store: Store, request: Row) {
       audit(workspace.id, user.id, 'agent.connection.approve', agentId),
       update(current, { status: 'approved', agent_id: agentId, channel_id: channel.id }),
     ]);
+    return agentId;
   });
 }
 
@@ -146,8 +147,8 @@ function deliverySuppressed(): never {
 agentConnections.post('/approve', async (c) => {
   const { verification_token } = await input(c, connectionReviewInput);
   const store = c.get('store');
-  await approve(store, await forReview(store, verification_token));
-  return c.json({ status: 'approved' });
+  const agent_id = await approve(store, await forReview(store, verification_token));
+  return c.json({ status: 'approved', agent_id });
 });
 
 agentConnections.post('/approve-code', async (c) => {

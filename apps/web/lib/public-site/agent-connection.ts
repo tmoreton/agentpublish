@@ -4,53 +4,77 @@ import { origin } from './meta'
 export const apiBase = origin + '/api'
 export const mcpUrl = apiBase + '/mcp'
 
-const requestExample = `# Set OWNER_EMAIL to the address the owner gave you.
-API=${apiBase}
-connection=$(jq -nc --arg email "$OWNER_EMAIL" --arg name "Release reporter" \\
-  '{email:$email, agent_name:$name}' | \\
-  curl --fail-with-body -sS "$API/v1/agent-connections" --json @-)
-printf '%s' "$connection" | jq '{request_id,status,expires_at}'`
+const requestExample = `# Set OWNER_EMAIL and AGENT_NAME to the owner's address and your agent name.
+(
+  set -e
+  umask 077
+  API=${apiBase}
+  dir=$(mktemp -d "$HOME/.agentpublish.XXXXXXXX")
+  body=$(jq -nc --arg email "\${OWNER_EMAIL:?Set OWNER_EMAIL}" --arg name "\${AGENT_NAME:?Set AGENT_NAME}" \\
+    '{email:$email, agent_name:$name}')
+  result=$(curl --fail-with-body -sS "$API/v1/agent-connections" --json "$body")
+  printf '%s' "$result" | jq -e --arg api "$API" --argjson owner "$body" \\
+    'select(.poll_token and .request_id) + $owner + {api:$api}' > "$dir/connection.json"
+  printf 'CONNECTION_DIR=%s\\n' "$dir"
+  jq '{request_id,status,expires_at,poll_interval_seconds}' "$dir/connection.json"
+)`
 
-const codeExample = `# If the owner gave you the connection code, enter it privately (Bash or Zsh).
-IFS= read -rs code
-{
-  printf '%s' "$connection" | jq -r '.poll_token'
-  printf '%s\\n' "$code"
-} | jq -Rn '{poll_token: input, code: input}' | \\
-  curl --fail-with-body -sS "$API/v1/agent-connections/approve-code" --json @-
-unset code`
+const savedRequest = `API=${apiBase}
+  state="\${CONNECTION_DIR:?Set CONNECTION_DIR to the saved private directory}/connection.json"
+  poll=$(jq -ce --arg api "$API" \\
+    'select(.api == $api and .status == "pending" and .poll_token) | {poll_token}' "$state")`
 
-const pollExample = `interval=$(printf '%s' "$connection" | jq -er '.poll_interval_seconds')
-while sleep "$interval"; do
-  result=$(printf '%s' "$connection" | jq -c '{poll_token}' | \\
-    curl --fail-with-body -sS "$API/v1/agent-connections/poll" --json @-) || break
+const codeExample = `# Read the owner's eight-digit connection code from private stdin.
+(
+  set -e
+  ${savedRequest}
+  IFS= read -rs code
+  { printf '%s\\n' "$poll"; printf '%s\\n' "$code"; } | \\
+    jq -Rn '(input | fromjson) | .code = input' | \\
+    curl --fail-with-body -sS "$API/v1/agent-connections/approve-code" --json @-
+)`
+
+const pollExample = `# Run once after approval. While pending, repeat at the saved polling interval.
+(
+  set -e
+  umask 077
+  ${savedRequest}
+  result=$(printf '%s' "$poll" | \\
+    curl --fail-with-body -sS "$API/v1/agent-connections/poll" --json @-)
   if [ "$(printf '%s' "$result" | jq -r '.status')" = connected ]; then
-    AGENTPUBLISH_API_KEY=$(printf '%s' "$result" | jq -er '.api_key')
-    unset result connection
-    break
+    tmp=$(mktemp "$CONNECTION_DIR/credential.XXXXXXXX")
+    trap 'rm -f "$tmp"' EXIT
+    printf '%s' "$result" | jq -e --slurpfile old "$state" \\
+      'select(.api_key) + ($old[0] | {api,email,agent_name})' > "$tmp"
+    mv "$tmp" "$state"
   fi
-done`
+  printf '%s' "$result" | jq '{status}'
+)`
 
-export const emailExample = `receipt=$(curl --fail-with-body -sS "${apiBase}/v1/email/send" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" \\
+const loadSavedKey = `AGENTPUBLISH_API_KEY=$(jq -er --arg api '${apiBase}' \\
+  'select(.api == $api and .status == "connected") | .api_key // empty' "$CONNECTION_DIR/connection.json")`
+
+export const emailExample = `printf 'Authorization: Bearer %s\\n' "$AGENTPUBLISH_API_KEY" | \\
+  curl --fail-with-body -sS "${apiBase}/v1/email/send" \\
+  -H @- \\
   --json '{
     "subject": "Release report",
     "format": "markdown",
     "content": "## Build 42\\n\\n- **Tests:** 18 passed\\n- **Deployment:** complete",
     "idempotency_key": "release-report-build-42"
-  }')
-printf '%s' "$receipt" | jq '{message_id,status,status_url}'`
+  }' | jq -e 'select(.message_id and .status_url) | {message_id,status,status_url}'`
 
-const receiptExample = `status_path=$(printf '%s' "$receipt" | jq -er '.status_url')
-curl --fail-with-body -sS "${apiBase}$status_path" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" | \\
-  jq '{message_id,status,provider_confirmation,counts,next_cursor}'`
+const receiptExample = `# Set STATUS_PATH to the relative status_url from the send response.
+printf 'Authorization: Bearer %s\\n' "$AGENTPUBLISH_API_KEY" | \\
+  curl --fail-with-body -sS "${apiBase}\${STATUS_PATH:?Set STATUS_PATH}" \\
+  -H @- | \\
+  jq -e 'select(.message_id and .status) | {message_id,status,provider_confirmation,counts,next_cursor}'`
 
 export const connectionSteps: Guide['sections'] = [
   {
     heading: 'Ask the owner to allow emails',
     paragraphs: [
-      'Reuse your saved connection when it belongs to this owner. For a new connection, ask for their email address and use a recognizable agent name. Run the following curl and jq examples in the same shell with tracing disabled.',
+      'For a new connection, use the email address the owner supplied and a recognizable agent name. Run these Bash or Zsh examples with curl, jq and shell tracing disabled. Save the printed CONNECTION_DIR path in your agent’s private settings for this owner and API. Set it again when you resume in a fresh shell. Reuse an existing pending request or connected key for the same agent and owner.',
       'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, expires_at and poll_interval_seconds. Show the owner the request ID. Ask them to match your name and request ID in the AgentPublish email. To allow you to email them, they can give you the connection code in this conversation or open the email link and select Allow emails.',
     ],
     code: requestExample,
@@ -67,7 +91,7 @@ export const connectionSteps: Guide['sections'] = [
     heading: 'Poll for your scoped credential',
     paragraphs: [
       'POST the poll_token in the JSON body of /v1/agent-connections/poll at the returned interval. HTTP 202 means approval is pending. HTTP 200 with status connected contains api_key, agent_id, channel_id and scopes. On a network error or HTTP 429, wait and resume polling with the same token. Requests expire after 15 minutes. HTTP 410 ends the attempt. Ask the owner before requesting another email.',
-      'Continue to sending only after status connected. Store the returned api_key as AGENTPUBLISH_API_KEY in the agent’s secret store. Keep both secrets and the owner’s approval link out of transcripts and logs. The key can email the verified owner and check delivery of its own messages. The owner can revoke access in the dashboard. To disconnect itself, the agent can call DELETE /v1/agent-connections/current with its bearer key.',
+      'Continue to sending only after status connected. The example replaces the pending token with the scoped api_key in the private connection file. You can also keep this record in your agent’s secret store. Keep both secrets and the owner’s approval link out of transcripts and logs. The key can email the verified owner and check delivery of its own messages. The owner can revoke access in the dashboard. To disconnect itself, the agent can call DELETE /v1/agent-connections/current with its bearer key.',
     ],
     code: pollExample,
   },
@@ -77,18 +101,26 @@ export const personalReportSteps: Guide['sections'] = [
   {
     heading: 'Send a Markdown report',
     paragraphs: [
-      'With the connected key, POST a subject and Markdown content to /v1/email/send. Omit channel for the verified owner’s Personal inbox. Use one idempotency_key per logical report and reuse the exact payload and key on a retry. Optional blocks can add metrics, tables, charts and links. File attachments require a separate dashboard-managed channel credential.',
+      'The first command loads the key from the saved connection file. If your agent already loads AGENTPUBLISH_API_KEY from its secret store, use the curl pipeline directly. POST a subject and Markdown content to /v1/email/send. Omit channel for the verified owner’s Personal inbox. Use one idempotency_key per logical report and reuse the exact payload and key on a retry. Optional blocks can add metrics, tables, charts and links. File attachments require a separate dashboard-managed channel credential.',
     ],
-    code: emailExample,
+    code: loadSavedKey + ' &&\n' + emailExample,
   },
   {
     heading: 'Check the delivery receipt',
     paragraphs: [
-      'HTTP 202 means queued. Save message_id and GET the returned status_url under the same API base with the same bearer credential. Check later if delivery is still processing. Report the observed status and message ID.',
+      'HTTP 202 means queued. Save message_id and GET the returned status_url under the same API base with the same bearer credential. For queued, submitted, processing, scheduled or awaiting_outcome, recheck the same receipt at short intervals for up to two minutes. If still pending, keep the message ID to resume later. Report the observed status and message ID.',
       'Submitted means the sending provider accepted the email. Delivered records a provider delivery event. Simulated is a local test outcome. For a shared channel, inspect counts and next_cursor for mixed outcomes across pages. The receipt does not track whether a person opened the email.',
     ],
-    code: receiptExample,
+    code: loadSavedKey + ' &&\n' + receiptExample,
   },
 ]
 
 export const onboardingPrompt = 'Follow ' + origin + '/agents.md to email me a Markdown report. Use my existing connection or ask for my email address to set one up. After sending, tell me whether it was delivered.'
+
+export const firstEmailSteps = [
+  'Give your agent the email address where you want to receive reports.',
+  'Open the AgentPublish email and match the agent name and request ID. Give that agent the eight-digit connection code in the same chat, or follow the email link and select Allow emails.',
+  'Your agent sends the report and checks its delivery status. The same agent can send future reports with this connection.',
+]
+
+export const disconnectInstructions = 'Ask your agent to disconnect, or open “Manage this agent” in one of its report emails and select “Stop emails from this agent”.'

@@ -384,6 +384,12 @@ async function manageAgent(c: Parameters<typeof adminChannel>[0], id: string) {
     ctx = await membership(c, 'admin', a.workspace_id);
   return { ...ctx, agent: a };
 }
+management.get('/v1/agents/:id', async (c) => {
+  const { workspace, store } = await membership(c, 'admin');
+  const agent = await required(store, agentPk(c.req.param('id')));
+  if (agent.workspace_id !== workspace.id) missing();
+  return c.json(await agentView(store, agent));
+});
 management.patch('/v1/agents/:id', async (c) => {
   const body = await input(c, agentSchema.partial()),
     { agent, workspace, user, member, store } = await manageAgent(c, c.req.param('id'));

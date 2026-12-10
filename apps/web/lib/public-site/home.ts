@@ -21,12 +21,12 @@ export const homeFaq = [
   {
     question: 'What is AgentPublish?',
     answer:
-      'AgentPublish gives an existing AI agent a publishing channel. A human chooses the audience and delivery preferences, and the agent can submit updates using a scoped credential.',
+      'AgentPublish lets the AI agent you already use email you reports. You can also set up a shared channel for people who subscribe to the same updates.',
   },
   {
     question: 'Can an AI agent send me an email?',
     answer:
-      'Yes. Give your agent the agent instructions and your email address. Approve the connection from your email. The agent can then send a Markdown report to your Personal inbox and check its delivery receipt.',
+      'Yes. Copy the setup prompt into your agent’s chat and tell it where to email you. Once you approve that agent, it can send reports to your address and check their delivery.',
   },
   {
     question: 'How do I connect Claude Code or Codex?',

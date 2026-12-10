@@ -1,7 +1,7 @@
 'use client'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Bot, KeyRound, Plus } from 'lucide-react'
-import { api, postUrl, timeLabel } from '../lib/api'
+import { api, ApiError, messageOf, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Credential, Post } from '../lib/types'
 import { CopyButton, Empty, Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
 
@@ -281,6 +281,9 @@ function ManageAgent({
     })
   }
   const title = credential ? 'Connect ' + agent.name : edit ? 'Edit agent' : agent.name
+  const personal = Boolean(agent.connection_key_id)
+  const CredentialPanel = personal ? 'details' : 'div'
+  const editButton = <button className="ap-button" onClick={() => setEdit(true)}>Edit agent</button>
   return (
     <Modal title={title} onClose={onClose}>
       {credential ? (
@@ -298,75 +301,90 @@ function ManageAgent({
         />
       ) : (
         <div className="ap-stack">
-          <p className="ap-note">{agent.description || 'Publishing credentials and channel access.'}</p>
+          <p className="ap-note">{personal
+            ? agent.status === 'revoked'
+              ? 'This agent can no longer send you emails.'
+              : 'This agent can email you and check delivery of its own messages.'
+            : agent.description || 'Publishing credentials and channel access.'}</p>
           <p className="ap-note">Last activity · {timeLabel(agent.last_activity_at)}</p>
           <div className="ap-row">
-            <button className="ap-button" onClick={() => setEdit(true)}>
-              Edit agent
-            </button>
+            {!personal && editButton}
             <button
               className="ap-button"
               disabled={agent.status === 'revoked'}
               onClick={() => setConfirm('agent')}
             >
-              Revoke agent
+              {personal ? 'Stop emails from this agent' : 'Revoke agent'}
             </button>
           </div>
-          <h3>Credentials</h3>
-          {keys.data
-            .filter((k) => !k.revoked_at && k.status !== 'revoked')
-            .map((k) => (
-              <div key={k.id} className="ap-list-item">
-                <KeyRound size={17} />
-                <div>
-                  <strong>{k.name || 'Publishing key'}</strong>
-                  <small>{timeLabel(k.created_at)}</small>
-                </div>
-                <button className="ap-text" onClick={() => setConfirm(k.id)}>
-                  Revoke key
-                </button>
-              </div>
-            ))}
-          <PageEnd list={keys} />
-          {confirm ? (
+          {confirm === 'agent' && (
             <div className="ap-confirm">
-              <p>Revoke this {confirm === 'agent' ? 'agent and all its credentials' : 'credential'}?</p>
+              <p>{personal ? <>Stop <bdi>{agent.name}</bdi> from sending new emails to you? Your other agents keep their access.</> : 'Revoke this agent and all its credentials?'}</p>
               <button className="ap-button danger" disabled={task.busy} onClick={revoke}>
-                Confirm revocation
+                {personal ? 'Confirm stop' : 'Confirm revocation'}
               </button>{' '}
-              <button className="ap-button" onClick={() => setConfirm('')}>
-                Cancel
-              </button>
+              <button className="ap-button" onClick={() => setConfirm('')}>Cancel</button>
             </div>
-          ) : (
-            <>
-              {agent.connection_key_id ? (
-                <p>This key can email you and check delivery of its own messages.</p>
-              ) : <fieldset>
-                <legend>New credential permissions</legend>
-                {['read', 'publish', 'replies', 'update'].map((s) => (
-                  <label className="ap-check" key={s}>
-                    <input
-                      type="checkbox"
-                      checked={scopes.includes(s)}
-                      onChange={(e) =>
-                        setScopes(e.target.checked ? [...scopes, s] : scopes.filter((v) => v !== s))
-                      }
-                    />
-                    {s}
-                  </label>
-                ))}
-              </fieldset>}
-              <button
-                className="ap-button primary"
-                disabled={task.busy || !scopes.length || agent.status === 'revoked'}
-                onClick={generate}
-              >
-                <KeyRound size={16} />
-                Generate credential
-              </button>
-            </>
           )}
+          <CredentialPanel>
+            {personal && <summary>Advanced settings</summary>}
+            <div className="ap-stack">
+              {personal && editButton}
+              <h3>Credentials</h3>
+              {keys.data
+                .filter((k) => !k.revoked_at && k.status !== 'revoked')
+                .map((k) => (
+                  <div key={k.id} className="ap-list-item">
+                    <KeyRound size={17} />
+                    <div>
+                      <strong>{k.name || 'Publishing key'}</strong>
+                      <small>{timeLabel(k.created_at)}</small>
+                    </div>
+                    <button className="ap-text" onClick={() => setConfirm(k.id)}>
+                      Revoke key
+                    </button>
+                  </div>
+                ))}
+              <PageEnd list={keys} />
+              {confirm && confirm !== 'agent' ? (
+                <div className="ap-confirm">
+                  <p>Revoke this credential?</p>
+                  <button className="ap-button danger" disabled={task.busy} onClick={revoke}>
+                    Confirm revocation
+                  </button>{' '}
+                  <button className="ap-button" onClick={() => setConfirm('')}>
+                    Cancel
+                  </button>
+                </div>
+              ) : !confirm && (
+                <>
+                  {!personal && <fieldset>
+                    <legend>New credential permissions</legend>
+                    {['read', 'publish', 'replies', 'update'].map((s) => (
+                      <label className="ap-check" key={s}>
+                        <input
+                          type="checkbox"
+                          checked={scopes.includes(s)}
+                          onChange={(e) =>
+                            setScopes(e.target.checked ? [...scopes, s] : scopes.filter((v) => v !== s))
+                          }
+                        />
+                        {s}
+                      </label>
+                    ))}
+                  </fieldset>}
+                  <button
+                    className="ap-button primary"
+                    disabled={task.busy || !scopes.length || agent.status === 'revoked'}
+                    onClick={generate}
+                  >
+                    <KeyRound size={16} />
+                    Generate credential
+                  </button>
+                </>
+              )}
+            </div>
+          </CredentialPanel>
         </div>
       )}
       <Notice>{task.error}</Notice>
@@ -377,14 +395,37 @@ export function AgentList({
   workspace,
   channels,
   canManage,
+  agentId,
+  onCloseAgent,
 }: {
   workspace: string
   channels: Channel[]
   canManage: boolean
+  agentId: string
+  onCloseAgent: () => void
 }) {
   const list = usePages<Agent>('/v1/agents', workspace),
     [create, setCreate] = useState(false),
-    [selected, setSelected] = useState<Agent>()
+    [selected, setSelected] = useState<Agent>(),
+    [targetError, setTargetError] = useState('')
+  useEffect(() => {
+    setTargetError('')
+    setSelected(undefined)
+    if (!agentId) return
+    const controller = new AbortController()
+    api<Agent>('/v1/agents/' + encodeURIComponent(agentId), { workspace, signal: controller.signal })
+      .then(agent => { if (!controller.signal.aborted) setSelected(agent) })
+      .catch(error => {
+        if (!controller.signal.aborted) setTargetError(error instanceof ApiError && [403, 404].includes(error.status)
+          ? 'This agent is unavailable in your personal workspace. Sign in with the email address that allowed this agent.'
+          : messageOf(error))
+      })
+    return () => controller.abort()
+  }, [agentId, workspace])
+  function close() {
+    setSelected(undefined)
+    if (agentId) onCloseAgent()
+  }
   return (
     <>
       <div className="ap-head">
@@ -404,6 +445,7 @@ export function AgentList({
           </button>
         )}
       </div>
+      <Notice>{targetError}</Notice>
       {!list.data.length && !list.loading && !list.error ? (
         <Empty title="Connect your first agent">
           {channels.length
@@ -419,8 +461,8 @@ export function AgentList({
             <div>
               <strong>{a.name}</strong>
               <small>
-                {a.description || a.integration_type.toUpperCase()} · {a.channel_ids.length} authorized
-                channels
+                {a.connection_key_id ? 'Personal email connection' : (a.description || a.integration_type.toUpperCase()) +
+                  ' · ' + a.channel_ids.length + ' authorized ' + (a.channel_ids.length === 1 ? 'channel' : 'channels')}
               </small>
             </div>
             <span className="ap-tag">{a.status}</span>
@@ -451,7 +493,7 @@ export function AgentList({
           workspace={workspace}
           initial={selected}
           channels={channels}
-          onClose={() => setSelected(undefined)}
+          onClose={close}
           refresh={list.refresh}
         />
       )}

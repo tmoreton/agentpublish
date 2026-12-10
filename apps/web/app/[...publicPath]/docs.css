@@ -136,6 +136,8 @@
   font-weight: 560;
 }
 .docs-article > section,
+.docs-protocol,
+.docs-protocol > section,
 .docs-directory-section {
   margin-top: clamp(32px, 3.6vw, 50px);
   scroll-margin: 30px;
@@ -185,31 +187,34 @@
 }
 .docs-agent-prompt .apub-copy {
   width: fit-content;
-  padding: 8px 11px;
-  background: var(--paper);
-  border-color: var(--line);
+  padding: 8px 12px;
+  background: var(--ink);
+  color: var(--paper);
 }
-.docs-curl {
-  margin-top: 16px;
-}
-.docs-curl summary {
-  display: flex;
+.apub-prompt-panel .apub-setup-links {
   align-items: center;
-  gap: 7px;
+}
+.docs-options summary {
   width: fit-content;
   padding: 5px 0;
-  list-style: none;
   font-size: .86rem;
 }
-.docs-curl summary:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.docs-options label,
+.docs-options nav {
+  margin-top: 10px;
 }
-.docs-curl[open] summary svg {
-  transform: rotate(180deg);
+.docs-protocol {
+  border-block: 1px solid var(--line);
 }
-.docs-article .docs-curl .apub-code {
-  margin-top: 7px;
+.docs-protocol[open] {
+  padding-bottom: 24px;
+}
+@media (scripting: none) {
+  .docs-agent-prompt .apub-copy,
+  .apub-prompt-panel .apub-copy,
+  .apub-code .apub-copy {
+    display: none;
+  }
 }
 .docs-inline-links {
   display: flex;
@@ -243,6 +248,7 @@
   border-bottom: 1px solid var(--line);
 }
 .docs-faq summary,
+.docs-protocol > summary,
 .docs-mobile-nav summary {
   display: flex;
   align-items: center;
@@ -250,20 +256,24 @@
   gap: 12px;
 }
 .docs-faq summary,
+.docs-protocol > summary,
 .docs-related a {
   display: flex;
   padding: 14px 0;
   line-height: 1.4;
 }
 .docs-faq summary,
+.docs-protocol > summary,
 .docs-mobile-nav summary {
   list-style: none;
 }
 .docs-faq summary svg,
+.docs-protocol > summary svg,
 .docs-mobile-nav summary svg {
   flex: none;
 }
 .docs-faq details[open] summary svg,
+.docs-protocol[open] > summary svg,
 .docs-mobile-nav[open] > summary svg {
   transform: rotate(180deg);
 }

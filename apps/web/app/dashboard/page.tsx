@@ -34,6 +34,7 @@ function currentView() {
   return {
     view: sections.some(([k]) => p.get('view') === k) ? p.get('view')! : 'feed',
     channel: p.get('channel') || '',
+    agent: p.get('view') === 'agents' ? p.get('agent') || '' : '',
   }
 }
 export default function Dashboard() {
@@ -43,6 +44,7 @@ export default function Dashboard() {
     [error, setError] = useState('')
   const [view, setView] = useState('feed'),
     [channelId, setChannelId] = useState(''),
+    [agentId, setAgentId] = useState(''),
     [menu, setMenu] = useState(false)
   const [detail, setDetail] = useState<Channel>(),
     [detailError, setDetailError] = useState(''),
@@ -53,7 +55,7 @@ export default function Dashboard() {
     user?.workspaces[0]
   const channels = usePages<Channel>(workspace ? '/v1/channels' : undefined, workspace?.id),
     agents = usePages<Agent>(
-      workspace && ['owner', 'administrator', 'admin'].includes(workspace.role)
+      workspace && view === 'feed' && ['owner', 'administrator', 'admin'].includes(workspace.role)
         ? '/v1/agents'
         : undefined,
       workspace?.id,
@@ -64,6 +66,8 @@ export default function Dashboard() {
       const current = currentView()
       setView(current.view)
       setChannelId(current.channel)
+      setAgentId(current.agent)
+      if (current.agent) setId('')
       setMenu(false)
     }
     change()
@@ -77,7 +81,7 @@ export default function Dashboard() {
       .then((me) => {
         if (ctl.signal.aborted) return
         setUser(me)
-        const wanted = ensureId || sessionStorage.getItem('agentfeed.workspace')
+        const wanted = currentView().agent ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
         setId(me.workspaces.some((w) => w.id === wanted) ? wanted! : me.workspace_id)
       })
       .catch((e) => {
@@ -108,6 +112,7 @@ export default function Dashboard() {
   function navigate(next: string, channel = '') {
     setView(next)
     setChannelId(channel)
+    setAgentId('')
     setMenu(false)
     history.pushState(
       null,
@@ -216,7 +221,11 @@ export default function Dashboard() {
                 />
               )}
               {view === 'agents' && canManage && (
-                <AgentList workspace={workspace.id} channels={channels.data} canManage={canManage} />
+                <AgentList workspace={workspace.id} channels={channels.data} canManage={canManage}
+                  agentId={agentId} onCloseAgent={() => {
+                    setAgentId('')
+                    history.replaceState(null, '', '/dashboard/?view=agents')
+                  }} />
               )}
               {view === 'agents' && !canManage && <p>Workspace administrators manage agents.</p>}
               {view === 'channels' &&

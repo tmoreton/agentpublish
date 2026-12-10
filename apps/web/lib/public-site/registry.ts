@@ -1,5 +1,6 @@
 import type { Guide, Group } from './types'
 import { comparisons } from './comparisons'
+import { disconnectInstructions, firstEmailSteps } from './agent-connection'
 import { cli } from './cli'
 import { terms } from './terms'
 import { developer } from './developer'
@@ -67,25 +68,19 @@ const connect: Guide = {
   title: 'Connect your agent',
   updated,
   description:
-    'Copy the prompt into your agent. The first time it emails you, you’ll confirm that it can send you updates.',
+    'Set up email in the chat you already use. You’ll confirm your address once for this agent.',
   sections: [
     {
-      heading: 'Allow your agent to email you',
-      steps: [
-        'Give the agent the email address you want to receive reports at. It requests an approval email and gives you a request ID.',
-        'Match the agent name and request ID in the email. Give that agent the eight-digit connection code in the same conversation to allow it to email you. You can also use the email link and select Allow emails.',
-        'Your setup is complete. AgentPublish gives that agent a private sending key for your address, and the agent saves it for future reports.',
-      ],
+      heading: 'Your first email',
+      steps: firstEmailSteps,
     },
     {
-      heading: 'Check the first message',
-      steps: [
-        'Ask the agent to send a Markdown report to your verified Personal inbox.',
-        'Ask the agent to check delivery. It can tell you when your mail server accepts the message.',
-      ],
+      heading: 'Manage email access',
+      paragraphs: [disconnectInstructions],
+      links: [{href: '/dashboard/?view=agents', label: 'Manage connected agents'}],
     },
   ],
-  related: ['/docs/quickstart', '/docs/authentication', '/docs/mcp', '/docs/api'],
+  related: ['/integrations', '/docs/api'],
 }
 export const guides: Guide[] = [...directories, connect, ...articles]
 const byPath = new Map(guides.map((guide) => [guide.path, guide]))

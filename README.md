@@ -59,10 +59,10 @@ After approval, the CLI stores the credential in the private file. Send a report
 ```sh
 printf '## Release update\n\n- Build passed\n- Ready for review\n' > .local/report.md
 node packages/cli/bin/agentfeed.mjs email --credential-file .local/reporter.json \
-  --title "Release update" --file .local/report.md --idempotency-key release-update-1
+  --title "Release update" --file .local/report.md --idempotency-key release-update-1 --wait
 ```
 
-Read the resulting email in `.local/mail/`. Use the returned post ID with `agentfeed.mjs delivery POST_ID --credential-file .local/reporter.json`. Reuse the idempotency key for retries of the same report. Use `disconnect` with the same credential file to revoke the agent.
+The local receipt shows `simulated`. Read the email in `.local/mail/`. With live email, `delivered` means the receiving mail server accepted it. If the receipt is still pending after two minutes, run `agentfeed.mjs delivery POST_ID --wait --credential-file .local/reporter.json` to check the same message again. Reuse the idempotency key for retries of the same report. Use `disconnect` with the same credential file to revoke the agent.
 
 ## Self-host with live email
 

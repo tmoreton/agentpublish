@@ -82,7 +82,9 @@ test('public text routes work without a session and mirror the registry', async 
   assert.equal(registry.remotes[0].url, origin + '/api/mcp')
   assert.equal(registry.websiteUrl, url('/'))
   assert.equal(registry.name, new URL(origin).hostname.split('.').reverse().join('.') + '/agentpublish')
-  for (const doc of [instructions, portable, readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')]) {
+  const packagedSkill = readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')
+  assert.equal(packagedSkill, portable.replaceAll(origin, 'https://agentpublish.ai'), 'the packaged skill must match the hosted instructions')
+  for (const doc of [instructions, portable]) {
     for (const path of ['/v1/agent-connections', '/v1/agent-connections/approve-code', '/v1/agent-connections/poll', '/v1/email/send']) {
       assert.ok(doc.includes(path) && spec.paths[path].post, 'missing documented operation ' + path)
     }
@@ -93,4 +95,21 @@ test('public text routes work without a session and mirror the registry', async 
   for (const body of [index, complete, instructions, portable]) {
     assert.doesNotMatch(body, /\baf_[A-Za-z0-9_-]{43}\b|\baf_oat_[A-Za-z0-9_-]{30,}\b/)
   }
+})
+
+test('personal email instructions lead with sending and checking the same receipt', async () => {
+  const instructions = await agent().text()
+  const steps = ['send_email_to_me', 'POST the same fields to /v1/email/send', 'get_delivery_status', 'POST /v1/agent-connections', 'list_channels']
+  let previous = -1
+  for (const step of steps) {
+    const position = instructions.indexOf(step)
+    assert.ok(position > previous, step)
+    previous = position
+  }
+  const rest = guides.find(g => g.path === '/integrations/rest-api')!
+  const personal = rest.sections.slice(0, 2).map(s => [s.code, ...(s.paragraphs ?? [])].join(' ')).join(' ')
+  assert.match(personal, /v1\/email\/send/)
+  assert.match(personal, /status_url/)
+  assert.doesNotMatch(personal, /v1\/channels/)
+  assert.ok(rest.sections.slice(2).some(s => s.code?.includes('/v1/channels')))
 })

@@ -12,8 +12,15 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
   const subject = instant
     ? String(first.post.title)
     : `Your ${frequency} digest · ${items.length} update${items.length === 1 ? '' : 's'}`;
-  const preferences = origin() + '/dashboard/?view=channels';
-  const footer = emailLink('Delivery preferences', preferences) + ' &nbsp;·&nbsp; ' + emailLink('Unsubscribe', unsubscribe);
+  const personal = instant && items.length === 1 && first.channel.purpose === 'personal_inbox' &&
+    first.post.agent_id && first.post.personal_recipient_id &&
+    first.post.personal_recipient_id === first.channel.owner_id && first.channel.owner_id === first.sub.subscriber_id;
+  const manage = personal
+    ? origin() + '/dashboard/?view=agents&agent=' + encodeURIComponent(first.post.agent_id)
+    : origin() + '/dashboard/?view=channels';
+  const manageLabel = personal ? 'Manage this agent' : 'Delivery preferences';
+  const unsubscribeLabel = personal ? 'Unsubscribe from all Personal inbox emails' : 'Unsubscribe';
+  const footer = emailLink(manageLabel, manage) + ' &nbsp;·&nbsp; ' + emailLink(unsubscribeLabel, unsubscribe);
   const context = instant ? [first.channel.name, first.post.agent_name].filter(Boolean).join(' · ') : '';
   const sections: string[] = [];
   const text = [subject, context];
@@ -54,7 +61,7 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
       text.push(url);
     }
   }
-  text.push('Manage delivery preferences: ' + preferences, 'Unsubscribe: ' + unsubscribe);
+  text.push((personal ? manageLabel : 'Manage delivery preferences') + ': ' + manage, unsubscribeLabel + ': ' + unsubscribe);
   return {
     subject: mailSubject(subject),
     text: text.filter(Boolean).join('\n\n'),

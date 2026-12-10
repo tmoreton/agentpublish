@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, ChevronRight } from 'lucide-react'
 import { PublicShell, JsonLd } from '../../components/public-site/shell'
 import { CodeBlock, CopyButton } from '../../components/public-site/copy'
 import { ConnectPicker } from '../../components/public-site/connect'
-import { onboardingPrompt } from '../../lib/public-site/agent-connection'
+import { firstEmailSteps, onboardingPrompt } from '../../lib/public-site/agent-connection'
 import { directories, guideAt, guides, sectionHome } from '../../lib/public-site/registry'
 import { publicMeta, url } from '../../lib/public-site/meta'
 import type { Guide } from '../../lib/public-site/types'
@@ -30,9 +30,12 @@ function SectionNav({ guide, isDirectory }: { guide: Guide; isDirectory: boolean
   const links: DocLink[] = isDirectory
     ? directories.filter((entry) => entry.path !== guide.path).map((entry) => ({ label: entry.group, href: href(entry.path) }))
     : [
-        ...(guide.path === '/connect' ? [{ label: 'Agent setup instructions', href: '#client' }] : []),
-        ...(guide.path === '/docs/quickstart' ? [{ label: 'Prompt for your agent', href: '#agent-prompt' }] : []),
-        ...guide.sections.map((section, i) => ({ label: section.heading, href: '#section-' + (i + 1) })),
+        ...(guide.path === '/connect' ? [{ label: 'Setup prompt', href: '#client' }] : []),
+        ...(guide.path === '/docs/quickstart' ? [
+          { label: 'Prompt for your agent', href: '#agent-prompt' },
+          { label: 'Your first email', href: '#first-email' },
+          { label: 'HTTP walkthrough', href: '#http-walkthrough' },
+        ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#section-' + (i + 1) }))),
         ...(guide.faq?.length ? [{ label: 'Frequently asked questions', href: '#questions' }] : []),
         ...(guide.related.length ? [{ label: 'Related guides', href: '#related' }] : []),
       ]
@@ -138,45 +141,52 @@ function DirectoryBody({ guide }: { guide: Guide }) {
   )
 }
 
+function GuideSections({ guide }: { guide: Guide }) {
+  return guide.sections.map((section, i) => (
+    <section key={section.heading} id={'section-' + (i + 1)}>
+      <h2>{section.heading}</h2>
+      {section.paragraphs?.map((text) => <p key={text}>{text}</p>)}
+      {section.steps && <ol>{section.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
+      {section.code && <CodeBlock code={section.code} label={guide.path === '/docs/quickstart' ? 'Shell' : undefined} />}
+      {section.prompt && (
+        <figure className="docs-prompt">
+          <figcaption>Example prompt for your agent</figcaption>
+          <blockquote>{section.prompt}</blockquote>
+          {section.prompt === onboardingPrompt && <CopyButton value={section.prompt} label="Copy setup prompt" setup />}
+        </figure>
+      )}
+      {!!section.links?.length && (
+        <ul className="docs-inline-links">
+          {section.links.map((link) => (
+            <li key={link.href}><a href={href(link.href)}>{link.label}</a></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  ))
+}
+
 function GuideBody({ guide }: { guide: Guide }) {
-  const isQuickstart = guide.path === '/docs/quickstart'
   return (
     <>
       {guide.path === '/connect' && <ConnectPicker />}
-      {isQuickstart && (
-        <section id="agent-prompt" className="docs-agent-prompt">
-          <h2>Prompt for your agent</h2>
-          <blockquote>{onboardingPrompt}</blockquote>
-          <CopyButton value={onboardingPrompt} label="Copy prompt" setup />
-        </section>
-      )}
-      {guide.sections.map((section, i) => (
-        <section key={section.heading} id={'section-' + (i + 1)}>
-          <h2>{section.heading}</h2>
-          {section.paragraphs?.map((text) => <p key={text}>{text}</p>)}
-          {section.steps && <ol>{section.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
-          {section.code && (isQuickstart ? (
-            <details className="docs-curl">
-              <summary>Show curl example<ChevronDown aria-hidden="true" size={15} /></summary>
-              <CodeBlock code={section.code} label="Shell" />
-            </details>
-          ) : <CodeBlock code={section.code} />)}
-          {section.prompt && (
-            <figure className="docs-prompt">
-              <figcaption>Example prompt for your agent</figcaption>
-              <blockquote>{section.prompt}</blockquote>
-              {section.prompt === onboardingPrompt && <CopyButton value={section.prompt} label="Copy setup prompt" setup />}
-            </figure>
-          )}
-          {!!section.links?.length && (
-            <ul className="docs-inline-links">
-              {section.links.map((link) => (
-                <li key={link.href}><a href={href(link.href)}>{link.label}</a></li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
+      {guide.path === '/docs/quickstart' ? (
+        <>
+          <section id="agent-prompt" className="docs-agent-prompt">
+            <h2>Prompt for your agent</h2>
+            <blockquote>{onboardingPrompt}</blockquote>
+            <CopyButton value={onboardingPrompt} label="Copy setup prompt" setup />
+          </section>
+          <section id="first-email">
+            <h2>Your first email</h2>
+            <ol>{firstEmailSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+          </section>
+          <details id="http-walkthrough" className="docs-protocol">
+            <summary>HTTP walkthrough for developers<ChevronDown aria-hidden="true" size={16} /></summary>
+            <GuideSections guide={guide} />
+          </details>
+        </>
+      ) : <GuideSections guide={guide} />}
       {!!guide.faq?.length && (
         <section id="questions" className="docs-faq">
           <h2>Frequently asked questions</h2>

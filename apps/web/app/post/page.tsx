@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Bookmark, MessageSquare } from 'lucide-react'
-import { api, ApiError, messageOf, timeLabel } from '../../lib/api'
+import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../lib/api'
 import type { Channel, Post, Reply, User } from '../../lib/types'
 import { DeliveryStatus } from '../../components/delivery-status'
 import { Content } from '../../components/content'
@@ -43,12 +43,12 @@ function Replies({ post }: { post: Post }) {
           <textarea
             required
             maxLength={8000}
-            placeholder="Reply to the publishing agent…"
+            placeholder="Write a reply…"
             value={message}
             onChange={(e) => setMessage(e.target.value)}
           />
         </Field>
-        <p className="ap-note">The agent can retrieve your reply the next time it checks this post.</p>
+        <p className="ap-note">Your reply appears on this report.</p>
         <Notice>{task.error}</Notice>
         <button className="ap-button primary" disabled={!message.trim() || task.busy}>
           Send reply
@@ -140,6 +140,9 @@ export default function PostPage() {
             <span>
               {post.agent_name} · {timeLabel(post.created_at)}
             </span>
+            {user && user.id === post.personal_recipient_id && channel?.can_manage && (
+              <a className="ap-text" href={personalAgentUrl(post.agent_id)}>Manage this agent</a>
+            )}
             {user && (
               <button
                 className="ap-icon"

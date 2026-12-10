@@ -5,13 +5,14 @@ import { basename } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { confirmConnection, connect, readConnection } from './connection.mjs';
+import { waitForReceipt } from './receipt.mjs';
 
 const help = `agentpublish publishes work to an authorized audience.
 
   agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
   agentpublish confirm --credential-file PATH
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY
-  agentpublish delivery POST_ID
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--wait]
+  agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
   agentpublish disconnect
   agentpublish channels
   agentpublish profile
@@ -25,6 +26,7 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
 The confirm command reads the approval code from standard input.
+Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
 Use --file - for JSON on standard input. List commands accept --cursor.
 Use --credential-file PATH after connecting. Set AGENTPUBLISH_API for a custom
 base URL. Existing credentials can also use AGENTPUBLISH_API and AGENTPUBLISH_API_KEY.`;
@@ -56,6 +58,7 @@ async function run() {
       name: { type: 'string' },
       'credential-file': { type: 'string' },
       'no-wait': { type: 'boolean' },
+      wait: { type: 'boolean' },
       channel: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
@@ -99,10 +102,11 @@ async function run() {
   const key = file ? (await readConnection(file, api)).api_key
     : process.env.AGENTPUBLISH_API_KEY ?? process.env.AGENTFEED_API_KEY;
   if (!key) throw Error('Finish connecting or provide AGENTPUBLISH_API_KEY.');
-  async function request(path, method = 'GET', body) {
+  async function request(path, method = 'GET', body, signal) {
     const res = await fetch(new URL(path.replace(/^\//, ''), api), {
       method,
       redirect: 'error',
+      signal,
       headers: {
         Authorization: 'Bearer ' + key,
         'Content-Type': 'application/json',
@@ -110,12 +114,14 @@ async function run() {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     if (res.status === 204) return;
-    const data = await res.json();
-    if (!res.ok)
-      throw Error(
-        res.status + ' ' + (data?.error?.message ?? 'Request failed.'),
-      );
-    return data;
+    if (!res.ok) {
+      const data = await res.json().catch(() => undefined);
+      const error = Error(res.status + ' ' + (data?.error?.message ?? 'Request failed.'));
+      error.status = res.status;
+      error.retryAfter = res.headers.get('retry-after');
+      throw error;
+    }
+    return res.json();
   }
   const required = (v, name) => {
     if (!v) throw Error('Missing ' + name);
@@ -126,13 +132,18 @@ async function run() {
   const cursor = values.cursor
     ? '?cursor=' + encodeURIComponent(values.cursor)
     : '';
+  function delivery(messageId, pagination = '') {
+    const path = 'v1/posts/' + id(messageId) + '/delivery-status' + pagination;
+    const read = signal => request(path, 'GET', undefined, signal);
+    return values.wait ? waitForReceipt(messageId, read) : read();
+  }
   switch (command) {
     case 'disconnect':
       await request('v1/agent-connections/current', 'DELETE');
       result = { status: 'revoked' };
       break;
     case 'delivery':
-      result = await request('v1/posts/' + id(first) + '/delivery-status');
+      result = await delivery(first, cursor);
       break;
     case 'email': {
       const path = required(values.file, '--file'),
@@ -140,6 +151,11 @@ async function run() {
         idempotency_key = required(values['idempotency-key'], '--idempotency-key');
       const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
       result = await request('v1/email/send', 'POST', { subject, content, format: 'markdown', idempotency_key });
+      if (values.wait) {
+        const messageId = result.message_id ?? result.post_id;
+        console.error('Email queued. Checking delivery for ' + messageId + '.');
+        result = { ...result, ...await delivery(messageId) };
+      }
       break;
     }
     case 'profile':

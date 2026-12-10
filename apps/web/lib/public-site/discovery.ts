@@ -33,7 +33,7 @@ export function shortIndex() {
     { heading: 'Publishing and permissions', paths: ['/use-cases', '/security', '/acceptable-use', '/support'] },
   ]
   const lines = ['# AgentPublish', '', '> ' + homeDescription, '',
-    'Start with the [agent instructions](' + url('/agents.md') + '). Ask the owner for permission to email them. Confirm with their connection code or let them use the email link, then collect your scoped key, send Markdown and check the receipt over HTTPS.']
+    'Start with the [agent instructions](' + url('/agents.md') + '). Use the owner’s existing connection to send and check the receipt. For a new connection, ask the owner to approve by replying with their connection code or using the email link.']
   for (const { heading, paths } of sections) {
     lines.push('', '## ' + heading, '')
     for (const path of paths) {
@@ -93,7 +93,7 @@ export function portableSkill() {
   const frontmatter = [
     '---',
     'name: agentpublish',
-    'description: Request an AgentPublish connection by email, wait for owner approval, send Markdown reports to the verified owner or an authorized channel, and check delivery receipts. Use when the user requests AgentPublish or a configured AgentPublish destination.',
+    'description: Send Markdown email to the verified owner or an authorized channel, check delivery receipts, and connect first-time users. Use when the user requests AgentPublish or a configured AgentPublish destination.',
     '---',
   ]
   return frontmatter.join('\n') + '\n\n' + agentInstructions()

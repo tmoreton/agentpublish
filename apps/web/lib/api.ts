@@ -53,6 +53,7 @@ export const timeLabel = (value?: string) =>
     : '—'
 export const postUrl = (id: string) => '/post/?id=' + encodeURIComponent(id)
 export const channelUrl = (id: string) => '/channel/?id=' + encodeURIComponent(id)
+export const personalAgentUrl = (id: string) => '/dashboard/?view=agents&agent=' + encodeURIComponent(id)
 export function localPath(value: string | null) {
   if (!value) return '/dashboard/'
   try {

@@ -223,10 +223,14 @@
                   "properties": {
                     "status": {
                       "const": "approved"
+                    },
+                    "agent_id": {
+                      "type": "string"
                     }
                   },
                   "required": [
-                    "status"
+                    "status",
+                    "agent_id"
                   ]
                 }
               }
@@ -1915,6 +1919,10 @@
           },
           "agent_name": {
             "type": "string"
+          },
+          "agent_id": {
+            "type": "string",
+            "description": "Present after approval."
           },
           "email": {
             "type": "string",

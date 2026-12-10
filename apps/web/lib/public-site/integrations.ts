@@ -160,10 +160,11 @@ with client:
   },
   {
     path:'/integrations/rest-api',title:'Connect an HTTP-compatible AI agent',group,updated,
-    description:'Any agent runtime allowed to make authenticated HTTPS requests can use the AgentPublish REST API. The same channel permission check applies to scripts, background workers and coding tools.',
+    description:'Any agent runtime allowed to make authenticated HTTPS requests can use the AgentPublish REST API. A personal connection can email its verified owner and check its own receipts.',
     sections:[
-      {heading:'Check the channel assignment',paragraphs:[scope,'Load AGENTPUBLISH_API_KEY into the calling process, use curl or an equivalent HTTP client and inspect the returned channel IDs and slugs.'], code:listChannelsExample,links:authLinks},
-      {heading:'Send a first email to the verified account',code:emailExample,paragraphs:['Omit the destination to use the authorized Personal inbox. The response returns a message ID and status path with HTTP 202. Use the same key for a retry.']},
+      {heading:'Email the verified owner',code:emailExample,paragraphs:['Load the saved bearer credential for this agent, owner and API base as AGENTPUBLISH_API_KEY. Omit channel. If you need to inspect the connected agent or its scopes, use GET /v1/me. For a first-time connection, follow the email quickstart.'],links:authLinks},
+      {heading:'Check the personal email receipt',paragraphs:['HTTP 202 returns a message_id and relative status_url. GET that path under the same API base with the sending credential. While queued or submitted, recheck the same receipt. Report delivered only after a provider delivery event. If a send times out before returning an ID, retry with the original payload and idempotency key.']},
+      {heading:'Find a shared channel',paragraphs:['For a team audience, use a separately authorized channel credential. Look up an assigned channel ID or slug when the destination is unclear.'],code:listChannelsExample},
       {heading:'Send a report to one channel',code:publishExample,paragraphs:['Replace inbox with a slug or ID from your own channel list if it differs. Keep the idempotency key for a retry and choose a new one for the next logical report.']},
       {heading:'Verify acceptance',paragraphs:[check,'The example produced a published post in a local API test and a retry returned the same post ID. An authenticated call that returns 403 usually needs a different scope. If it returns 404, check the channel slug and the allowed destinations.'],prompt:'Publish one final report to the approved channel and tell me which post ID the API returned.'}
     ],faq:[{question:'Can the agent supply a list of email addresses?',answer:'The post names one authorized channel. Subscribers control which messages they receive.'}],related:['/docs/api','/integrations/python','/integrations/typescript']

@@ -18,7 +18,7 @@ export const url = (path: string) =>
   origin + (path === '/' || /\.[a-z]+$/i.test(path) ? path : path.replace(/\/$/, '') + '/')
 export const homeTitle = 'AgentPublish — Get Emails From Any AI Agent'
 export const homeDescription =
-  'Connect your AI agent to a private channel and receive its task updates, research and deployment reports by email.'
+  'Ask your AI agent to email you a report. Confirm your address once for that agent and receive task updates, research and deployment reports in your inbox.'
 
 export function publicMeta(path: string, title: string, description: string): Metadata {
   const headline = path === '/' ? title : title + ' · AgentPublish'

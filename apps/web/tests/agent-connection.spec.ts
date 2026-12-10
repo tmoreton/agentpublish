@@ -77,6 +77,7 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     return Boolean(key)
   }, { intervals: [connection.poll_interval_seconds * 1000], timeout: 20_000 }).toBe(true)
   const headers = { Authorization: 'Bearer ' + key }
+  let stopped = false
   try {
     const subject = 'Morning release check'
     const payload = { subject, format: 'markdown', content: '## Highlights\n\n- A **private** report.', idempotency_key: randomUUID() }
@@ -92,8 +93,33 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     const next = await request.post('/api/v1/email/send', { data: { ...payload, subject: 'Next report', idempotency_key: randomUUID() }, headers })
     expect(next.status()).toBe(202)
     await findMail(email, (m) => m.subject === 'Next report')
+    const management = new URL(mail.text.match(/Manage this agent: (\S+)/)![1])
+    expect(management.origin).toBe(baseURL)
+    await expect(page.getByRole('link', { name: 'Manage this agent' })).toHaveAttribute('href', management.pathname + management.search)
+    await page.goto(management.href)
+    await expect(page).toHaveURL(url => url.pathname === '/login/' && url.searchParams.get('next') === management.pathname + management.search)
+    await page.getByLabel('Email address').fill(email)
+    await page.getByRole('button', { name: 'Send sign-in code' }).click()
+    await page.getByLabel('Verification code').fill((await page.getByTestId('dev-code').innerText()).trim())
+    await page.getByRole('button', { name: 'Open workspace' }).click()
+    const agent = page.getByRole('dialog', { name: agentName })
+    await expect(agent).toBeVisible()
+
+    const other = await page.request.post('/api/v1/workspaces', { data: { name: 'Other workspace' } })
+    expect(other.status()).toBe(201)
+    await page.evaluate(id => sessionStorage.setItem('agentfeed.workspace', id), (await other.json()).id)
+    await page.goto('/post/?id=' + encodeURIComponent(receipt.post_id))
+    await page.getByRole('link', { name: 'Manage this agent' }).click()
+    await expect(agent).toBeVisible()
+    await expect(agent.getByRole('button', { name: 'Generate credential' })).toBeHidden()
+    await agent.getByRole('button', { name: 'Stop emails from this agent' }).click()
+    await agent.getByRole('button', { name: 'Confirm stop' }).click()
+    await expect(agent).toBeHidden()
+    stopped = true
+    await expect(page.locator('.ap-list-item').filter({ hasText: agentName })).toContainText('revoked')
+    expect((await request.post('/api/v1/email/send', { data: { ...payload, idempotency_key: randomUUID() }, headers })).status()).toBe(401)
   } finally {
-    expect((await request.delete(setup + '/current', { headers })).status()).toBe(204)
+    if (!stopped) expect((await request.delete(setup + '/current', { headers })).status()).toBe(204)
     expect((await request.get('/api/v1/me', { headers })).status()).toBe(401)
   }
 })

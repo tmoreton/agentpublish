@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Notice, Outer, useAction } from '../../../components/ui'
 import styles from './approval.module.css'
-import { api, ApiError, messageOf, timeLabel } from '../../../lib/api'
+import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../../lib/api'
 
 type RequestDetails = {
   request_id: string
   agent_name: string
+  agent_id?: string
   email: string
   expires_at: string
   status: 'pending' | 'approved'
@@ -55,7 +56,7 @@ export default function ApproveConnection() {
         {request && (approved ? (
           <>
             <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>
-            <a className="apub-btn apub-secondary" href="/dashboard/?view=agents">Manage email access <ArrowRight size={16} aria-hidden="true" /></a>
+            <a className="apub-btn apub-secondary" href={request.agent_id ? personalAgentUrl(request.agent_id) : '/dashboard/?view=agents'}>Manage this agent <ArrowRight size={16} aria-hidden="true" /></a>
           </>
         ) : (
           <>
@@ -65,7 +66,8 @@ export default function ApproveConnection() {
               void task.run(async () => {
                 setRecovery(undefined)
                 try {
-                  await api('/v1/agent-connections/approve', { body: { verification_token: token.current } })
+                  const approval = await api<{status: 'approved'; agent_id: string}>('/v1/agent-connections/approve', { body: { verification_token: token.current } })
+                  setRequest({ ...request, ...approval })
                 } catch (error) {
                   if (error instanceof ApiError) {
                     if (error.code === 'delivery_disabled') setRecovery('settings')
@@ -74,7 +76,6 @@ export default function ApproveConnection() {
                   throw error
                 }
                 token.current = ''
-                setRequest({ ...request, status: 'approved' })
               })
             }}>{task.busy ? 'Confirming…' : 'Allow emails'} <ArrowRight size={16} aria-hidden="true" /></button>
             <details className={styles.details}>

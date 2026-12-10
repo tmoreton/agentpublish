@@ -6,6 +6,31 @@ import type { Row } from '../src/store.js';
 
 const row = { pk: 'x', sk: 'x' };
 const unsubscribe = 'https://example.test/unsubscribe/u';
+test('only single instant emails from a personal connection link to that agent', () => {
+  const item = {
+    post: { ...row, title: 'Update', id: 'post', agent_id: 'agent/a', personal_recipient_id: 'owner' },
+    channel: { ...row, name: 'Personal inbox', purpose: 'personal_inbox', owner_id: 'owner' },
+    sub: { ...row, subscriber_id: 'owner' },
+  };
+  const personal = formatMail([item], 'instant', unsubscribe);
+  assert.match(personal.text, /Manage this agent: \S+\/dashboard\/\?view=agents&agent=agent%2Fa/);
+  assert.match(personal.html!, /\/dashboard\/\?view=agents&amp;agent=agent%2Fa"[^>]*>Manage this agent<\/a>/);
+  assert.ok(personal.text.includes('Unsubscribe from all Personal inbox emails: ' + unsubscribe));
+  assert.ok(personal.html!.includes('>Unsubscribe from all Personal inbox emails</a>'));
+  assert.equal(personal.unsubscribe, unsubscribe);
+  for (const other of [
+    formatMail([item], 'daily', unsubscribe),
+    formatMail([item, item], 'instant', unsubscribe),
+    formatMail([{ ...item, sub: { ...item.sub, subscriber_id: 'reader' } }], 'instant', unsubscribe),
+    formatMail([{ ...item, channel: { ...item.channel, purpose: 'shared' } }], 'instant', unsubscribe),
+    formatMail([{ ...item, post: { ...item.post, personal_recipient_id: undefined } }], 'instant', unsubscribe),
+  ]) {
+    assert.match(other.html!, />Delivery preferences<\/a>/);
+    assert.match(other.text, /Manage delivery preferences: /);
+    assert.doesNotMatch(other.text + other.html, /Manage this agent/);
+    assert.equal(other.unsubscribe, unsubscribe);
+  }
+});
 function mail(post: Partial<Row>, frequency = 'instant') {
   return formatMail([{
     post: { ...row, id: 'abc 123', title: 'Release <report>', agent_name: 'Report agent', ...post },
