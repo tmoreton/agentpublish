@@ -15,7 +15,8 @@ import {
 } from 'lucide-react'
 import type { Agent, Channel, User } from '../../lib/types'
 import { api, ApiError, messageOf } from '../../lib/api'
-import { Brand, Notice, PageEnd, usePages } from '../../components/ui'
+import { Wordmark } from '../../components/public-site/shell'
+import { Notice, PageEnd, usePages } from '../../components/ui'
 import { Feed } from '../../components/feed'
 import { ChannelList, ChannelPanel, Subscribers } from '../../components/channels'
 import { AgentList } from '../../components/agents'
@@ -128,7 +129,7 @@ export default function Dashboard() {
   return (
     <div className="ap ap-shell">
       <header className="ap-mobile">
-        <Brand />
+        <Wordmark />
         <button
           className="ap-icon"
           aria-expanded={menu}
@@ -139,7 +140,7 @@ export default function Dashboard() {
         </button>
       </header>
       <aside className={'ap-sidebar' + (menu ? ' open' : '')}>
-        <Brand />
+        <Wordmark />
         <div className="ap-workspace">
           <span className="ap-tile">
             <Layers3 size={18} />

@@ -12,6 +12,22 @@ export function Wordmark() {
     </a>
   )
 }
+export function AirmailArt() {
+  return (
+    <div className="apub-art">
+      <img
+        src="/brand/airmail.webp"
+        srcSet="/brand/airmail-360.webp 360w, /brand/airmail-640.webp 640w, /brand/airmail.webp 1100w"
+        sizes="(max-width: 600px) 70vw, (max-width: 1300px) 43vw, 565px"
+        width="900"
+        height="600"
+        fetchPriority="high"
+        alt="An engraved paper envelope in flight"
+      />
+    </div>
+  )
+}
+
 const navigation = [
   ['Docs', '/docs/'],
   ['Integrations', '/integrations/'],
@@ -42,7 +58,11 @@ const policies = [
   ['Acceptable use', '/acceptable-use/'],
 ]
 
-export function PublicShell({ children, path = '/' }: { children: ReactNode; path?: string }) {
+export function PublicShell({ children, path = '/', workspace = false }: {
+  children: ReactNode
+  path?: string
+  workspace?: boolean
+}) {
   const links = navigation.map(([name, href]) => (
     <a key={href} href={href} aria-current={path + '/' === href ? 'page' : path.startsWith(href) ? 'location' : undefined}>
       {name}
@@ -50,7 +70,7 @@ export function PublicShell({ children, path = '/' }: { children: ReactNode; pat
   ))
   return (
     <div className="apub-site">
-      <PublicMetrics />
+      {!workspace && <PublicMetrics />}
       <header className="apub-header">
         <div className="apub-wrap apub-header-inner">
           <Wordmark />
@@ -65,7 +85,9 @@ export function PublicShell({ children, path = '/' }: { children: ReactNode; pat
               Sign in
             </a>
             {path !== '/connect' && (
-              <a href="/connect/" className="apub-btn apub-primary apub-small">Get started</a>
+              <a href={workspace ? '/dashboard/' : '/connect/'} className="apub-btn apub-primary apub-small">
+                {workspace ? 'Workspace' : 'Get started'}
+              </a>
             )}
             <details className="apub-mobile-nav">
               <summary aria-label="Navigation menu">

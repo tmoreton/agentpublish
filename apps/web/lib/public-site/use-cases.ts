@@ -22,7 +22,7 @@ const cases: UseCase[] = [
     title: 'How can I get email notifications from an AI agent?',
     description: 'Connect your agent to your Personal inbox by email, then define the event that should trigger a notification.',
     setup: [
-      'Tell the monitoring agent your email address. Match its request ID with the approval email and approve access to your Personal inbox.',
+      'Give the monitoring agent your email address. Match its request ID with the email from AgentPublish, then use the connection code or approval link to allow that agent to send you alerts.',
       'The agent polls for its credential and stores it in the environment where the monitor runs.',
       'Choose a transition worth an interruption, such as a backup changing from healthy to failed. Store the last observed state with the monitor.',
     ],
@@ -44,7 +44,7 @@ const cases: UseCase[] = [
     title: 'How can my AI agent email me when a task finishes?',
     description: 'Have your agent publish one completion report after it checks the task’s acceptance criteria. A private channel with immediate email lets you leave the session and review the result later.',
     setup: [
-      'Tell your coding agent your email address and approve its Personal inbox connection using the matching request ID in your approval email.',
+      'Give your coding agent your email address. Check the request ID in the AgentPublish email and use the connection code or link to allow that agent to email you.',
       'Give the agent a clear finish condition, such as a passing test command and a saved patch. Decide what it should report if it stops early.',
       'Ask the agent to include the verified outcome, remaining work and a link you can open with your own permissions.',
     ],

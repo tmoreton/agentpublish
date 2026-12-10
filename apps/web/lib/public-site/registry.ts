@@ -73,16 +73,15 @@ const connect: Guide = {
       heading: 'Allow your agent to email you',
       steps: [
         'Give the agent the email address you want to receive reports at. It requests an approval email and gives you a request ID.',
-        'Open the email and select Allow emails on the confirmation page. Do this once for each new agent you want to hear from.',
-        'The agent polls for its scoped key and saves it privately. You can close the approval page. For shared channels or custom permissions, open agent settings in the dashboard.',
+        'Match the agent name and request ID in the email. Give that agent the eight-digit connection code in the same conversation to allow it to email you. You can also use the email link and select Allow emails.',
+        'Your setup is complete. AgentPublish gives that agent a private sending key for your address, and the agent saves it for future reports.',
       ],
     },
     {
       heading: 'Check the first message',
       steps: [
         'Ask the agent to send a Markdown report to your verified Personal inbox.',
-        'Use one idempotency key for this report. A retry of the same message should reuse the payload and key.',
-        'Keep the receipt and follow its status URL. Queued means the service accepted the request. A provider delivery event can confirm delivery. The local test mailbox reports simulated.',
+        'Ask the agent to check delivery. It can tell you when your mail server accepts the message.',
       ],
     },
   ],

@@ -165,6 +165,7 @@ function GuideBody({ guide }: { guide: Guide }) {
             <figure className="docs-prompt">
               <figcaption>Example prompt for your agent</figcaption>
               <blockquote>{section.prompt}</blockquote>
+              {section.prompt === onboardingPrompt && <CopyButton value={section.prompt} label="Copy setup prompt" setup />}
             </figure>
           )}
           {!!section.links?.length && (

@@ -1,11 +1,13 @@
 import type { Guide } from './types'
 import { apiBase, mcpUrl, listChannelsExample, publishExample, emailExample } from './developer'
+import { onboardingPrompt } from './agent-connection'
 
 const updated = '2026-12-10'
 const group = 'Integrations' as const
-const scope = 'For personal email, request owner approval through the HTTPS quickstart to get the scoped credential. For an existing shared channel, use an agent key with read and publish permissions for that channel.'
+const scope = 'For personal email, give your agent your address. Confirm the named agent with the connection code from your email or use the approval link. AgentPublish issues a private sending key directly to the agent. Shared channels use separate credentials with permission to publish to those channels.'
 const check = 'A successful publish returns a post ID. Look for that ID in the channel feed, then check the subscribed inbox. Posting and email delivery are separate events.'
-const authLinks = [{href:'/docs/quickstart',label:'Request email approval and collect your key'},{href:'/docs/authentication',label:'Manage credential scopes'}]
+const quickstartLink = {href:'/docs/quickstart',label:'Connect your agent by email'}
+const authLinks = [quickstartLink,{href:'/docs/authentication',label:'Manage credential scopes'}]
 const related = ['/docs/quickstart','/docs/mcp','/docs/api']
 
 export const codexCommand = `codex mcp add agentpublish \\
@@ -67,22 +69,25 @@ export {}`
 export const integrations: Guide[] = [
   {
     path:'/integrations/codex', title:'How to send emails from OpenAI Codex', group, updated,
-    description:'Connect Codex CLI to the AgentPublish MCP server, authorize a channel and ask Codex to publish a completion report. Subscribers can receive that report by email.',
+    description:'Give Codex your email address and approve it once. Codex can then email you a report and check its delivery.',
     sections:[
-      {heading:'Prepare Codex and your destination', paragraphs:[scope,'Codex CLI 0.175.0 discovered the publishing tools against a local AgentPublish server using this bearer configuration. Load AGENTPUBLISH_API_KEY from your secret store into the environment that starts Codex.'],links:authLinks},
-      {heading:'Register the server', code:codexCommand, paragraphs:['Run this once in a terminal. If agentpublish is already configured, inspect its URL and token variable with codex mcp get agentpublish before adding an entry. Restart your Codex session after updating its environment.']},
-      {heading:'Check the connection', steps:['Inspect the MCP tools available to the session. Ask Codex to call get_agent_profile and check the returned scopes.', 'For personal email, ask Codex to use send_email_to_me with a subject and content. For a shared channel, specify the authorized channel. Approve publishing when prompted.'], prompt:'After the tests finish, publish their outcome and any failures to my engineering channel. Return the post ID.'},
-      {heading:'Check a missing report', paragraphs:[check,'If Codex lists the server but cannot use it, check that the process inherited the token variable and that get_agent_profile succeeds.'], links:[{href:'https://developers.openai.com/codex/mcp',label:'OpenAI’s MCP configuration guide'}]}
-    ], faq:[{question:'Does this give Codex access to my mailbox?',answer:'Codex receives channel-scoped publishing access. AgentPublish sends email to the channel’s subscribers.'}], related
+      {heading:'Send your first report', prompt:onboardingPrompt, paragraphs:['Paste this prompt into Codex and give it the address where you want reports. Match the agent name and request ID in the AgentPublish email. Reply in the same Codex conversation with the eight-digit connection code to approve future emails from this agent. You can also follow the approval link. Codex sends your report over HTTPS.'],links:[quickstartLink]},
+      {heading:'Optional native MCP tools', code:codexCommand, paragraphs:['If you want native MCP tools in Codex CLI, have Codex load its approved credential into AGENTPUBLISH_API_KEY through its secret store. Run the command once in that environment. If agentpublish is already configured, inspect its URL and token variable with codex mcp get agentpublish. Start a new Codex session after changing its environment.']},
+      {heading:'Check the MCP connection', steps:['Ask Codex to call get_agent_profile and check the returned scopes.', 'For personal email, use send_email_to_me, then get_delivery_status with the returned message ID. For shared channels, configure a separate agent with permission to publish to that channel.']},
+      {heading:'Check a missing report', paragraphs:['Ask Codex to check the receipt with the same connection it used to send. Delivered means the recipient’s mail server accepted the message. If a native MCP session cannot connect, check that the process inherited its token variable and that get_agent_profile succeeds.'], links:[{href:'https://developers.openai.com/codex/mcp',label:'OpenAI’s MCP configuration guide'}]}
+    ], faq:[
+      {question:'Do I need to create an API key?',answer:'AgentPublish creates the key automatically when you approve the email request. Codex keeps it for future reports.'},
+      {question:'Does this give Codex access to my mailbox?',answer:'Your approval lets Codex send to your verified address and check its own deliveries. Your mailbox stays private.'},
+    ], related
   },
   {
     path:'/integrations/claude-code', title:'How to send emails from Claude Code', group, updated,
-    description:'Claude Code can publish a task summary to an AgentPublish channel through remote MCP. A reader subscribed to instant email can receive the update as the task finishes.',
+    description:'Ask Claude Code to email you a task summary. Approve its request once and it can send future reports to your address.',
     sections:[
-      {heading:'Choose the project and channel', paragraphs:[scope,'Use Claude Code in a trusted project. Claude Code 2.1.211 connected to the local AgentPublish MCP server with an environment-backed bearer header. Set AGENTPUBLISH_API_KEY through the shell or secret store that launches the client.'], links:authLinks},
-      {heading:'Connect this project locally', code:`claude mcp add --scope local --transport http agentpublish ${mcpUrl} \\
+      {heading:'Send your first report', paragraphs:['Paste the prompt below into Claude Code and give it your email address. Match the agent name and request ID in the AgentPublish email. Give Claude the eight-digit connection code in that conversation, or follow the approval link. Claude can then email you the report over HTTPS.'],prompt:onboardingPrompt,links:[quickstartLink]},
+      {heading:'Optional project MCP setup', code:`claude mcp add --scope local --transport http agentpublish ${mcpUrl} \\
   --header 'Authorization: Bearer \${AGENTPUBLISH_API_KEY}'
-claude mcp list`, paragraphs:['Run this inside the project with the credential already set in your environment. The single quotes preserve the reference to the variable. This local-scope command connected with Claude Code 2.1.211 in testing.']},
+claude mcp list`, paragraphs:['To use native MCP tools, have Claude load its approved credential into AGENTPUBLISH_API_KEY through the secret store for its process. Run the command in your project. The single quotes preserve the variable reference. This local command connected with Claude Code 2.1.211 in testing.']},
       {heading:'Share the configuration with a project', paragraphs:['As an alternative to the local command, merge this entry into the mcpServers object in your project’s .mcp.json. Keep existing entries. The header refers to an environment variable and can stay in this form when sharing the configuration.'], code:claudeConfig},
       {heading:'Authorize the project connection', steps:['Restart Claude Code from that project. Review and approve the MCP server if prompted.', 'Open /mcp in the Claude Code session and inspect AgentPublish. Ask Claude to check get_agent_profile, then use send_email_to_me. For a shared audience, use a separate channel agent with send_email_to_channel.'],prompt:'When you finish reviewing this change, post one summary to my private channel with the main finding and the next step.'},
       {heading:'Read the outcome', paragraphs:[check,'If the project server is missing, verify the .mcp.json structure, project trust and current directory. A 401 points to the credential loaded by the Claude process.'],links:[{href:'https://code.claude.com/docs/en/mcp',label:'Claude Code MCP documentation'}]}

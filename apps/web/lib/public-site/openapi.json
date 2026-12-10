@@ -24,7 +24,7 @@
         "operationId": "requestPersonalConnection",
         "summary": "Ask the owner to approve a personal agent connection by email",
         "security": [],
-        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner follows the email link and selects Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.",
+        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -254,6 +254,94 @@
           },
           "409": {
             "description": "For delivery_disabled, the owner can enable email for their Personal inbox in Channels and retry before the link expires. For delivery_suppressed, contact the deployment operator. Account conflicts or an unconfirmed earlier signup require the action in the API error message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "This connection request is invalid or has expired.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Workspace agent limit reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent-connections/approve-code": {
+      "post": {
+        "operationId": "approvePersonalConnectionWithCode",
+        "summary": "Confirm the connection code the owner gave the requesting agent",
+        "security": [],
+        "description": "The owner can give the eight-digit connection code from the approval email to the agent named in it. Submit it with that request’s private poll_token. Then poll for the credential as usual. The code expires with the request. Five incorrect attempts disable code approval for that request. The owner can still approve through the email link.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionCode"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Connection approved. Poll for the scoped credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "const": "approved"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or unavailable connection code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The verified owner cannot authorize this destination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email delivery is disabled or suppressed, or the account needs attention.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1717,6 +1805,24 @@
         },
         "required": [
           "poll_token"
+        ],
+        "additionalProperties": false
+      },
+      "ConnectionCode": {
+        "type": "object",
+        "properties": {
+          "poll_token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^[0-9]{8}$"
+          }
+        },
+        "required": [
+          "poll_token",
+          "code"
         ],
         "additionalProperties": false
       },

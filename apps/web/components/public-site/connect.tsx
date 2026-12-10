@@ -9,13 +9,13 @@ const methods = [
     id: 'codex',
     name: 'OpenAI Codex',
     guide: '/integrations/codex/',
-    text: 'Add AgentPublish using codex mcp add with the HTTP URL and bearer-token environment variable in the Codex guide. Preserve my existing MCP servers.',
+    text: 'Use my approved connection over HTTPS, or use the AgentPublish MCP tools if they are already configured.',
   },
   {
     id: 'claude-code',
     name: 'Claude Code',
     guide: '/integrations/claude-code/',
-    text: 'Merge the HTTP server entry from the Claude Code guide into the project configuration. Keep the bearer credential in the environment and preserve other servers.',
+    text: 'Use my approved connection over HTTPS, or use the AgentPublish MCP tools if they are already configured.',
   },
   {
     id: 'mcp',

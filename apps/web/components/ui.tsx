@@ -1,31 +1,19 @@
 'use client'
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ArrowRight, Check, Copy, Rss, X } from 'lucide-react'
+import { Check, Copy, Rss, X } from 'lucide-react'
 import { api, messageOf } from '../lib/api'
 import type { Page } from '../lib/types'
+import { AirmailArt, PublicShell } from './public-site/shell'
 import './workspace.css'
 
-export function Brand() {
+export function Outer({ children, account = false }: { children: ReactNode; account?: boolean }) {
   return (
-    <a className="ap-brand" href="/" aria-label="AgentPublish home">
-      <img src="/brand/mark.svg" alt="" height="30" width="30" />
-      AgentPublish
-    </a>
-  )
-}
-export function Outer({ children }: { children: ReactNode }) {
-  return (
-    <div className="ap">
-      <header className="ap-top">
-        <Brand />
-        <a href="/dashboard/">
-          Workspace <ArrowRight size={15} />
-        </a>
-      </header>
-      <main className="ap-public" id="main">
+    <PublicShell workspace>
+      <main className={'ap apub-wrap ' + (account ? 'ap-account' : 'ap-public')} id="main">
         {children}
+        {account && <AirmailArt />}
       </main>
-    </div>
+    </PublicShell>
   )
 }
 export function Notice({ children, ok = false }: { children: ReactNode; ok?: boolean }) {

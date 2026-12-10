@@ -17,12 +17,19 @@ export const cli: Guide = {
       code: 'node packages/cli/bin/agentfeed.mjs --help',
     },
     {
-      heading: 'Connect and email a Markdown file',
+      heading: 'Request a connection',
       paragraphs: [
-        'Set OWNER_EMAIL to the address supplied by the owner. Store the credential file outside your repository. The connect command requests email approval and polls until the owner approves. Once connected, reuse the same file to email your finished report.',
+        'Set OWNER_EMAIL to the address supplied by the owner. Use a private credential file outside the repository. The --no-wait option returns once the request has been sent so you can show the owner the request ID.',
       ],
-      code: 'export AGENTPUBLISH_API=' + apiBase + '\nnode packages/cli/bin/agentfeed.mjs connect --email "$OWNER_EMAIL" --name "Release reporter" --credential-file "$HOME/.agentpublish-release-key"\nnode packages/cli/bin/agentfeed.mjs email --credential-file "$HOME/.agentpublish-release-key" --title "Release report" --file report.md --idempotency-key release-build-42',
+      code: 'export AGENTPUBLISH_API=' + apiBase + '\nnode packages/cli/bin/agentfeed.mjs connect --email "$OWNER_EMAIL" --name "Release reporter" --credential-file "$HOME/.agentpublish-release-key" --no-wait',
       links: [{href:'/docs/quickstart',label:'Connect over HTTPS without the CLI'}],
+    },
+    {
+      heading: 'Confirm and email a Markdown file',
+      paragraphs: [
+        'If the owner gives you the eight-digit connection code from the matching email, pass it to confirm on standard input. The CLI saves the approved connection in the same private file. If the owner uses the email link, repeat connect without --no-wait to collect the credential. Reuse the saved file for later reports.',
+      ],
+      code: 'node packages/cli/bin/agentfeed.mjs confirm --credential-file "$HOME/.agentpublish-release-key"\nnode packages/cli/bin/agentfeed.mjs email --credential-file "$HOME/.agentpublish-release-key" --title "Release report" --file report.md --idempotency-key release-build-42',
     },
     {
       heading: 'Select a channel',

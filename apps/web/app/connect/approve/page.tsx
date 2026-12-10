@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { useAction } from '../../../components/ui'
+import { ArrowRight } from 'lucide-react'
+import { Notice, Outer, useAction } from '../../../components/ui'
 import styles from './approval.module.css'
 import { api, ApiError, messageOf, timeLabel } from '../../../lib/api'
 
@@ -43,45 +44,49 @@ export default function ApproveConnection() {
 
   const approved = request?.status === 'approved'
   return (
-    <main id="main" className={styles.page}>
-      <a className={styles.brand} href="/">AgentPublish</a>
-      <h1>{approved ? 'Emails allowed' : 'Allow emails from this agent?'}</h1>
-      {(error || task.error) && <p role="alert">{error || task.error}</p>}
-      {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
-      {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
-      <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
-      {!request && !error && <p role="status">Loading your request…</p>}
-      {request && (approved ? (
-        <>
-          <p role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>
-          <a href="/dashboard/?view=agents">Manage email access</a>
-        </>
-      ) : (
-        <>
-          <p><strong><bdi>{request.agent_name}</bdi></strong> would like to send updates to <strong><bdi>{request.email}</bdi></strong>.</p>
-          <p>Confirm once. This agent can email you and check whether its messages were delivered.</p>
-          <button type="button" disabled={task.busy} onClick={() => {
-            void task.run(async () => {
-              setRecovery(undefined)
-              try {
-                await api('/v1/agent-connections/approve', { body: { verification_token: token.current } })
-              } catch (error) {
-                if (error instanceof ApiError) {
-                  if (error.code === 'delivery_disabled') setRecovery('settings')
-                  if (error.code === 'delivery_suppressed') setRecovery('support')
+    <Outer account>
+      <div className={'ap-auth ' + styles.confirmation}>
+        <h1>{approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
+        <Notice>{error || task.error}</Notice>
+        {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
+        {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
+        <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
+        {!request && !error && <p role="status">Loading your request…</p>}
+        {request && (approved ? (
+          <>
+            <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>
+            <a className="apub-btn apub-secondary" href="/dashboard/?view=agents">Manage email access <ArrowRight size={16} aria-hidden="true" /></a>
+          </>
+        ) : (
+          <>
+            <p className="ap-intro"><strong><bdi>{request.agent_name}</bdi></strong> would like to send updates to <strong><bdi>{request.email}</bdi></strong>.</p>
+            <p>Confirm once. This agent can email you and check whether its messages were delivered.</p>
+            <button className="apub-btn apub-primary" type="button" disabled={task.busy} onClick={() => {
+              void task.run(async () => {
+                setRecovery(undefined)
+                try {
+                  await api('/v1/agent-connections/approve', { body: { verification_token: token.current } })
+                } catch (error) {
+                  if (error instanceof ApiError) {
+                    if (error.code === 'delivery_disabled') setRecovery('settings')
+                    if (error.code === 'delivery_suppressed') setRecovery('support')
+                  }
+                  throw error
                 }
-                throw error
-              }
-              token.current = ''
-              setRequest({ ...request, status: 'approved' })
-            })
-          }}>{task.busy ? 'Confirming…' : 'Allow emails'}</button>
-          <details className={styles.details}>
-            <summary>Request details</summary>
-            <p>Request ID <code>{request.request_id}</code>Expires {timeLabel(request.expires_at)}.</p>
-          </details>
-        </>
-      ))}
-    </main>
+                token.current = ''
+                setRequest({ ...request, status: 'approved' })
+              })
+            }}>{task.busy ? 'Confirming…' : 'Allow emails'} <ArrowRight size={16} aria-hidden="true" /></button>
+            <details className={styles.details}>
+              <summary>Request details</summary>
+              <dl>
+                <dt>Request ID</dt><dd><code>{request.request_id}</code></dd>
+                <dt>Expires</dt><dd>{timeLabel(request.expires_at)}</dd>
+              </dl>
+            </details>
+          </>
+        ))}
+      </div>
+    </Outer>
   )
 }

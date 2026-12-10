@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { z } from 'zod'
 import { changes, emailInput, publishInput } from '../src/posts.js'
-import { connectionRequestInput, connectionPollInput, connectionReviewInput } from '../src/agent-connections.js'
+import { connectionRequestInput, connectionPollInput, connectionReviewInput, connectionCodeInput } from '../src/agent-connections.js'
 import { credentialScopes, personalEmailScopes } from '../src/model.js'
 
 type Schema = Record<string, unknown>
@@ -55,7 +55,7 @@ export const publicSpec = {
   externalDocs:{url:'/docs/api/'},
   paths:{
     '/v1/agent-connections':{post:{operationId:'requestPersonalConnection',summary:'Ask the owner to approve a personal agent connection by email',
-      security:[],description:'Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner follows the email link and selects Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.',
+      security:[],description:'Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.',
       requestBody:request(ref('PersonalConnectionRequest')),
       responses:{'202':jsonResponse('Request accepted. Poll at poll_interval_seconds.',ref('ConnectionPending')),'400':problem('Invalid email address or agent name.'),'429':connectionLimited}}},
     '/v1/agent-connections/poll':{post:{operationId:'pollPersonalConnection',summary:'Collect the scoped key after owner approval',
@@ -75,6 +75,12 @@ export const publicSpec = {
         '403':problem('The verified owner cannot authorize this destination.'),
         '409':problem('For delivery_disabled, the owner can enable email for their Personal inbox in Channels and retry before the link expires. For delivery_suppressed, contact the deployment operator. Account conflicts or an unconfirmed earlier signup require the action in the API error message.'),
         '410':connectionGone,'429':problem('Workspace agent limit reached.')}}},
+    '/v1/agent-connections/approve-code':{post:{operationId:'approvePersonalConnectionWithCode',summary:'Confirm the connection code the owner gave the requesting agent',
+      security:[],description:'The owner can give the eight-digit connection code from the approval email to the agent named in it. Submit it with that request’s private poll_token. Then poll for the credential as usual. The code expires with the request. Five incorrect attempts disable code approval for that request. The owner can still approve through the email link.',
+      requestBody:request(ref('ConnectionCode')),
+      responses:{'200':jsonResponse('Connection approved. Poll for the scoped credential.',object({status:{const:'approved'}})),
+        '400':problem('Invalid request or unavailable connection code.'),'403':problem('The verified owner cannot authorize this destination.'),
+        '409':problem('Email delivery is disabled or suppressed, or the account needs attention.'),'410':connectionGone,'429':problem('Workspace agent limit reached.')}}},
     '/v1/agent-connections/current':{delete:{operationId:'disconnectCurrentAgent',summary:'Revoke this personal connection',
       description:'Use the key issued for this connection. Revokes access for the connected agent.',
       responses:{'204':{description:'Connection revoked.'},...authErrors}}},
@@ -141,6 +147,7 @@ export const publicSpec = {
     schemas:{
       PersonalConnectionRequest:schemaFromZod(connectionRequestInput),
       ConnectionPoll:schemaFromZod(connectionPollInput),
+      ConnectionCode:schemaFromZod(connectionCodeInput),
       OwnerVerification:schemaFromZod(connectionReviewInput),
       ConnectionPending:object({status:{const:'pending'},request_id:string,poll_token:string,expires_at:date,poll_interval_seconds:{type:'integer',minimum:1}}),
       ConnectionReady:object({status:{const:'connected'},api_key:string,agent_id:string,channel_id:string,scopes:personalScopes}),

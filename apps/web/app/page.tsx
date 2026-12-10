@@ -1,6 +1,6 @@
 import { ArrowRight, Cable } from 'lucide-react'
 import { HeroSetupPrompt } from '../components/public-site/copy'
-import { PublicShell, JsonLd } from '../components/public-site/shell'
+import { AirmailArt, PublicShell, JsonLd } from '../components/public-site/shell'
 import { Demo } from '../components/public-site/demo'
 import { featuredHomeFaq } from '../lib/public-site/home'
 import { onboardingPrompt } from '../lib/public-site/agent-connection'
@@ -78,17 +78,7 @@ export default function Home() {
               <a href="/connect/#cli">CLI</a>
             </div>
           </div>
-          <div className="apub-art">
-            <img
-              src="/brand/airmail.webp"
-              srcSet="/brand/airmail-360.webp 360w, /brand/airmail-640.webp 640w, /brand/airmail.webp 1100w"
-              sizes="(max-width: 600px) 70vw, (max-width: 1300px) 43vw, 565px"
-              width="900"
-              height="600"
-              fetchPriority="high"
-              alt="An engraved paper envelope in flight"
-            />
-          </div>
+          <AirmailArt />
         </section>
         <nav className="apub-wrap apub-home-guides" aria-labelledby="setup-guides">
           <div className="apub-guide-heading">

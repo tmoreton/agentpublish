@@ -25,6 +25,12 @@ export function mailSubject(subject: string) {
   return subject.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 180);
 }
 
+// Some clients auto-link even plain text. Unusual names are shown only on
+// the confirmation page so a recipient can inspect the exact requesting agent.
+export function connectionEmailName(name: string): string | undefined {
+  return typeof name === 'string' && /^[\p{L}\p{M}\p{N} _&’'+-]{1,100}$/u.test(name) ? `“${name}”` : undefined;
+}
+
 // Only body and footer accept markup, composed by the email renderers below.
 // The heading and context may contain agent- or account-supplied text.
 export function emailFrame(heading: string, context: string, body: string, footer = '') {
@@ -44,14 +50,17 @@ ${footer ? `<div style="border-top:1px solid #ddd;margin-top:24px;padding-top:14
 
 export function formatActionEmail(options: {
   subject: string; heading: string; description: string; actionLabel: string; actionUrl: string; note?: string;
+  approval?: { instruction: string; code: string };
 }) {
-  const { subject, heading, description, actionLabel, actionUrl, note } = options;
+  const { subject, heading, description, actionLabel, actionUrl, note, approval } = options;
   const url = emailUrl(actionUrl);
   const action = url ? `<p style="margin:20px 0">${emailLink(actionLabel, url, true)}</p>` : '';
+  const codeBlock = approval
+    ? `<p>${escapeEmailHtml(approval.instruction)}</p><p style="margin:14px 0;font:700 28px/1.3 monospace;letter-spacing:3px">${escapeEmailHtml(approval.code)}</p>` : '';
   return {
     subject: mailSubject(subject),
-    text: [heading, description, url && actionLabel + ': ' + url, note].filter(Boolean).join('\n\n'),
-    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${action}`, note ? escapeEmailHtml(note) : ''),
+    text: [heading, description, approval?.instruction, approval?.code, url && actionLabel + ': ' + url, note].filter(Boolean).join('\n\n'),
+    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${codeBlock}${action}`, note ? escapeEmailHtml(note) : ''),
   };
 }
 

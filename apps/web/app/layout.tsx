@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   manifest: '/manifest.webmanifest',
   icons: { icon: '/icon-192.png', apple: '/icon-192.png' }
 }
-export const viewport: Viewport = { themeColor: [{media:'(prefers-color-scheme: light)', color:'#fafaf8'},{media:'(prefers-color-scheme: dark)', color:'#141512'}] }
+export const viewport: Viewport = { themeColor: [{media:'(prefers-color-scheme: light)', color:'#ffffff'},{media:'(prefers-color-scheme: dark)', color:'#181a18'}] }
 export default function Layout({children}:{children: React.ReactNode}) {
   return <html lang="en" suppressHydrationWarning><body><a className="skip" href="#main">Skip to content</a><ClientPreferences/>{children}</body></html>
 }

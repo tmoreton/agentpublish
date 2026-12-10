@@ -11,6 +11,15 @@ connection=$(jq -nc --arg email "$OWNER_EMAIL" --arg name "Release reporter" \\
   curl --fail-with-body -sS "$API/v1/agent-connections" --json @-)
 printf '%s' "$connection" | jq '{request_id,status,expires_at}'`
 
+const codeExample = `# If the owner gave you the connection code, enter it privately (Bash or Zsh).
+IFS= read -rs code
+{
+  printf '%s' "$connection" | jq -r '.poll_token'
+  printf '%s\\n' "$code"
+} | jq -Rn '{poll_token: input, code: input}' | \\
+  curl --fail-with-body -sS "$API/v1/agent-connections/approve-code" --json @-
+unset code`
+
 const pollExample = `interval=$(printf '%s' "$connection" | jq -er '.poll_interval_seconds')
 while sleep "$interval"; do
   result=$(printf '%s' "$connection" | jq -c '{poll_token}' | \\
@@ -41,10 +50,18 @@ export const connectionSteps: Guide['sections'] = [
   {
     heading: 'Ask the owner to allow emails',
     paragraphs: [
-      'Use a working AgentPublish key if you already have one. For a new connection, ask for the owner’s email address and use a recognizable agent name. The following shell examples use curl and jq. Run them in the same shell with tracing disabled.',
-      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, expires_at and poll_interval_seconds. Give the owner only the request ID. Ask them to open the email, check which agent requested it and select Allow emails. This confirms their address and allows future messages from this agent. The email link belongs to the owner.',
+      'Reuse your saved connection when it belongs to this owner. For a new connection, ask for their email address and use a recognizable agent name. Run the following curl and jq examples in the same shell with tracing disabled.',
+      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, expires_at and poll_interval_seconds. Show the owner the request ID. Ask them to match your name and request ID in the AgentPublish email. To allow you to email them, they can give you the connection code in this conversation or open the email link and select Allow emails.',
     ],
     code: requestExample,
+  },
+  {
+    heading: 'Confirm with the connection code',
+    paragraphs: [
+      'If the owner gives you the eight-digit connection code, POST it as a string to /v1/agent-connections/approve-code with the original poll_token. Preserve leading zeros. HTTP 200 with status approved confirms permission. Go straight to polling if the owner used the link. The link belongs to the owner. Ask only for the AgentPublish connection code issued for this request. Keep account sign-in codes private.',
+      'If the code is rejected, ask the owner to check the message and request ID. Five incorrect attempts disable code confirmation for that request. The email link remains usable until the request expires.',
+    ],
+    code: codeExample,
   },
   {
     heading: 'Poll for your scoped credential',

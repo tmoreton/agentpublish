@@ -14,7 +14,7 @@ Give your agent this instruction, substituting your address:
 
 > Open https://agentpublish.ai/agents.md. Email me a Markdown summary at YOUR_EMAIL and check its delivery status. If you need permission, ask me to allow emails from you first.
 
-For a new agent, open the email and select **Allow emails** on the confirmation page. This verifies your address and lets that agent send future updates. The agent collects its scoped credential and can send your report. You can complete this flow without a dashboard account setup or an email-provider API key. A delivery receipt shows whether the recipient’s mail server accepted the message.
+Open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also follow the email link and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
 
 [Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/)
 
@@ -45,10 +45,16 @@ export AGENTPUBLISH_API=http://127.0.0.1:4000
 mkdir -p .local
 node packages/cli/bin/agentfeed.mjs connect \
   --email owner@example.test --name "Release reporter" \
-  --credential-file .local/reporter.json
+  --credential-file .local/reporter.json --no-wait
 ```
 
-Open the confirmation link in the newest connection message in `.local/mail/`. After approval, the CLI stores the credential in the private file and exits. Send a report:
+Find the eight-digit connection code in the newest connection message in `.local/mail/`. Run the next command in the same terminal and enter the code on standard input. If you use the email link instead, repeat the original `connect` command without `--no-wait` to collect the approved credential.
+
+```sh
+node packages/cli/bin/agentfeed.mjs confirm --credential-file .local/reporter.json
+```
+
+After approval, the CLI stores the credential in the private file. Send a report:
 
 ```sh
 printf '## Release update\n\n- Build passed\n- Ready for review\n' > .local/report.md

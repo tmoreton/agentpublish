@@ -40,7 +40,21 @@ async function post(api, path, body) {
   });
 }
 
-export async function connect(api, file, email, name) {
+export async function confirmConnection(api, file, readCode) {
+  const pending = await readConnection(file, api);
+  if (pending.status === 'pending') {
+    const code = (await readCode()).trim();
+    if (!/^\d{8}$/.test(code)) throw Error('Enter the eight-digit code from the connection email.');
+    const response = await post(api, '/approve-code', { poll_token: pending.poll_token, code });
+    if (!response.ok) {
+      if (response.status === 410) throw Error('This request expired. Start a new connection.');
+      throw Error('The code could not confirm this connection (HTTP ' + response.status + '). You can still use the link in the email while the request is pending.');
+    }
+  }
+  return finishConnection(api, file, pending, true);
+}
+
+export async function connect(api, file, email, name, wait = true) {
   let state;
   let reservation;
   try {
@@ -50,13 +64,6 @@ export async function connect(api, file, email, name) {
     state = await readConnection(file, api);
     if (state.email !== email || state.agent_name !== name)
       throw Error('Use a new credential file for a different address or agent.');
-    if (state.status === 'connected') {
-      const profile = await fetch(new URL('v1/me', api), {
-        headers: { Authorization: 'Bearer ' + state.api_key }, redirect: 'error', signal: AbortSignal.timeout(20_000),
-      });
-      if (profile.status === 401) throw Error('Credential revoked. Connect again with a new file.');
-      if (!profile.ok) throw Error('Could not verify the existing connection (HTTP ' + profile.status + ').');
-    }
   }
   if (reservation) {
     try {
@@ -74,8 +81,22 @@ export async function connect(api, file, email, name) {
       await reservation.close();
     }
   }
-  if (state.status === 'pending') {
-    console.error('Open your email and select Allow emails for request ' + state.request_id + '. You can resume by repeating this command.');
+  if (state.status === 'pending' && wait)
+    console.error('Check the connection email for request ' + state.request_id + '. Use the approval link or enter its code with the confirm command.');
+  return finishConnection(api, file, state, wait);
+}
+
+async function finishConnection(api, file, state, wait) {
+  if (state.status === 'connected') {
+    const profile = await fetch(new URL('v1/me', api), {
+      headers: { Authorization: 'Bearer ' + state.api_key }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+    });
+    if (profile.status === 401) throw Error('Credential revoked. Connect again with a new file.');
+    if (!profile.ok) throw Error('Could not verify the existing connection (HTTP ' + profile.status + ').');
+  } else {
+    if (Date.parse(state.expires_at) <= Date.now())
+      throw Error('Connection expired. Start again with a new credential file.');
+    if (!wait) return { status: 'pending', request_id: state.request_id, expires_at: state.expires_at };
     const interval = Math.max(5, Number(state.poll_interval_seconds) || 5) * 1000;
     const expires = Date.parse(state.expires_at);
     while (Date.now() < expires) {
@@ -83,7 +104,7 @@ export async function connect(api, file, email, name) {
       if (response.status === 200) {
         const { status, api_key, agent_id, channel_id } = await response.json();
         if (status !== 'connected' || !api_key) throw Error('Incomplete approval response.');
-        state = { status, api: api.href, email, agent_name: name, api_key, agent_id, channel_id };
+        state = { status, api: api.href, email: state.email, agent_name: state.agent_name, api_key, agent_id, channel_id };
         await replaceConnection(file, state);
         break;
       }

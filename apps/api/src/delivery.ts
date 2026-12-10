@@ -12,7 +12,7 @@ import {
 } from './delivery-receipts.js';
 export { digest, suppressKey } from './delivery-receipts.js';
 import { formatMail, nextDigest, origin, type Item, type Mail } from './delivery-format.js';
-import { formatActionEmail } from './email-frame.js';
+import { connectionEmailName, formatActionEmail } from './email-frame.js';
 
 export type Job =
   | { kind: 'outbox'; id: string }
@@ -167,17 +167,17 @@ export class Delivery {
     const claimed = await this.store.get(event.pk, event.sk);
     if (claimed?.lease !== lease) return;
     const actionUrl = origin() + '/connect/approve/#token=' + event.verification_token;
-    // Mail clients may auto-link even plain text. Show URL-like or markup-like
-    // requester names only on the confirmation page, where React escapes them.
-    const agent = typeof request.agent_name === 'string' && /^[\p{L}\p{M}\p{N} _&’'+-]{1,100}$/u.test(request.agent_name)
-      ? `“${request.agent_name}”`
-      : 'An agent';
+    const agent = connectionEmailName(request.agent_name);
     const mail = formatActionEmail({
       subject: 'An agent wants to email you',
       heading: 'Allow emails from this agent?',
-      description: agent + ' would like to email you updates. Confirm once to receive future messages from this agent.',
+      description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered.',
+      approval: agent && event.approval_code ? {
+        instruction: 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it. You can also use the confirmation link below.',
+        code: event.approval_code,
+      } : undefined,
       actionLabel: 'Open confirmation', actionUrl,
-      note: 'Request ID ' + request.request_id + '. This link expires in 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
+      note: 'Request ID ' + request.request_id + '. This request expires in 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
     });
     try {
       await this.io.mail(request.email, mail, event.sk);

@@ -1,48 +1,13 @@
 .ap {
-  --bg: #fcfcfa;
-  --paper: #ffffff;
-  --side: #f5f5f1;
-  --ink: #242620;
-  --muted: #696d62;
-  --line: #dfdfd7;
-  --tint: #e9ece0;
-  --accent: #42563b;
-  --danger: #9b3027;
-  color-scheme: light;
+  --bg: var(--paper);
+  --side: var(--soft);
+  --accent: var(--ink);
+  --tint: var(--soft);
   min-height: 100dvh;
   background: var(--bg);
   color: var(--ink);
-  font:
-    14px/1.55 'Inter Variable',
-    Inter,
-    system-ui,
-    sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .ap {
-    --bg: #171916;
-    --paper: #1b1e19;
-    --side: #20231d;
-    --ink: #eff0e9;
-    --muted: #afb4a7;
-    --line: #393c34;
-    --tint: #30382a;
-    --accent: #b9d3a9;
-    --danger: #ffaea1;
-    color-scheme: dark;
-  }
-}
-[data-theme='dark'] .ap {
-  --bg: #171916;
-  --paper: #1b1e19;
-  --side: #20231d;
-  --ink: #eff0e9;
-  --muted: #afb4a7;
-  --line: #393c34;
-  --tint: #30382a;
-  --accent: #b9d3a9;
-  --danger: #ffaea1;
-  color-scheme: dark;
+  font: 400 14px/1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
 }
 .ap {
   & h1,
@@ -80,8 +45,6 @@
     cursor: not-allowed;
     opacity: 0.55;
   }
-  & .ap-brand,
-  & .ap-top > a,
   & .ap-side-bottom a,
   & .ap-breadcrumb,
   & .ap-row,
@@ -95,17 +58,6 @@
     display: flex;
     align-items: center;
     gap: 9px;
-  }
-  & .ap-brand {
-    font-size: 23px;
-    letter-spacing: -0.065em;
-    font-weight: 680;
-    text-decoration: none;
-    gap: 8px;
-  }
-  & .ap-brand img {
-    height: 30px;
-    width: 30px;
   }
   & .ap-button,
   & .ap-icon,
@@ -154,8 +106,7 @@
     padding: 5px 0;
     text-decoration: none;
   }
-  & .ap-text:hover,
-  & .ap-top > a:hover {
+  & .ap-text:hover {
     text-decoration: underline;
   }
   & .ap-icon {
@@ -244,33 +195,6 @@
     color: var(--accent);
     border-color: var(--accent);
   }
-  & .ap-top {
-    height: 72px;
-    border-bottom: 1px solid var(--line);
-    padding: 0 clamp(20px, 5vw, 84px);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    background: var(--paper);
-  }
-  & .ap-top > a:last-child {
-    text-decoration: none;
-    font-size: 13px;
-    font-weight: 550;
-  }
-  & .ap-public {
-    max-width: 800px;
-    margin: 0 auto;
-    padding: clamp(32px, 6vw, 80px) 24px;
-  }
-  & .ap-auth {
-    max-width: 408px;
-    margin: clamp(10px, 6vw, 64px) auto 0;
-  }
-  & .ap-auth h1 {
-    font-size: 38px;
-  }
-  & .ap-auth-icon,
   & .ap-empty-icon,
   & .ap-tile {
     display: inline-grid;
@@ -279,17 +203,6 @@
     border-radius: 8px;
     background: var(--side);
     flex-shrink: 0;
-  }
-  & .ap-auth-icon {
-    height: 52px;
-    width: 52px;
-    margin-bottom: 24px;
-  }
-  & .ap-auth .ap-intro {
-    margin-bottom: 24px;
-  }
-  & .ap-auth .ap-button.primary {
-    width: 100%;
   }
   & .ap-auth .ap-text {
     margin-top: 20px;
@@ -432,7 +345,7 @@
     height: 100dvh;
     flex-shrink: 0;
   }
-  & .ap-sidebar > .ap-brand {
+  & .ap-sidebar > .apub-wordmark {
     padding: 0 10px;
   }
   & .ap-workspace {
@@ -782,7 +695,7 @@
     border-bottom: 1px solid var(--line);
     box-shadow: 0 12px 25px #2222;
   }
-  .ap .ap-sidebar.open > .ap-brand {
+  .ap .ap-sidebar.open > .apub-wordmark {
     display: none;
   }
   .ap .ap-workspace {
@@ -804,9 +717,6 @@
   .ap .ap-list-item .ap-tile {
     width: 30px;
     height: 30px;
-  }
-  .ap .ap-auth h1 {
-    font-size: 34px;
   }
 }
 .ap .ap-stats {
@@ -844,4 +754,48 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
+}
+
+.ap.ap-public {
+  min-height: min(58vh, 570px);
+  max-width: 800px;
+  padding-block: clamp(36px, 6vw, 84px);
+  font-size: 1rem;
+}
+.ap.ap-account {
+  min-height: min(62vh, 620px);
+  padding-block: clamp(42px, 7vw, 100px);
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+  gap: clamp(32px, 7vw, 120px);
+  font-size: 1rem;
+}
+.ap-auth { max-width: 34rem; overflow-wrap: anywhere; }
+.ap .ap-auth h1 {
+  font-size: clamp(2.7rem, 5.2vw, 4.75rem);
+  line-height: 1.02;
+  letter-spacing: -.065em;
+  font-weight: 520;
+}
+.ap-auth h1 em { letter-spacing: -.04em; }
+.ap .ap-auth .ap-intro {
+  font-size: clamp(1rem, 1.25vw, 1.125rem);
+  line-height: 1.65;
+  margin: 20px 0;
+}
+.ap-auth .ap-stack { max-width: 25rem; }
+.ap-auth .ap-field input { min-height: 46px; font-size: 1rem; font-weight: 400; }
+.ap-auth .apub-btn { margin-top: 6px; }
+.ap-auth .apub-btn:disabled { cursor: wait; }
+@media (max-width: 700px) {
+  .ap.ap-account {
+    min-height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .ap-account .apub-art {
+    width: min(160px, 50%);
+    justify-self: end;
+  }
 }

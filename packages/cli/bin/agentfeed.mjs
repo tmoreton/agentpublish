@@ -2,11 +2,14 @@
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { basename } from 'node:path';
-import { connect, readConnection } from './connection.mjs';
+import { createInterface } from 'node:readline/promises';
+import { Writable } from 'node:stream';
+import { confirmConnection, connect, readConnection } from './connection.mjs';
 
 const help = `agentpublish publishes work to an authorized audience.
 
-  agentpublish connect --email ADDRESS --name NAME --credential-file PATH
+  agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
+  agentpublish confirm --credential-file PATH
   agentpublish email --title SUBJECT --file report.md --idempotency-key KEY
   agentpublish delivery POST_ID
   agentpublish disconnect
@@ -21,9 +24,26 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish update POST_ID --file changes.json
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
+The confirm command reads the approval code from standard input.
 Use --file - for JSON on standard input. List commands accept --cursor.
 Use --credential-file PATH after connecting. Set AGENTPUBLISH_API for a custom
 base URL. Existing credentials can also use AGENTPUBLISH_API and AGENTPUBLISH_API_KEY.`;
+async function readApprovalCode() {
+  if (process.stdin.isTTY) process.stderr.write('Connection code (hidden): ');
+  const reader = createInterface({
+    input: process.stdin,
+    terminal: Boolean(process.stdin.isTTY),
+    output: new Writable({ write(_chunk, _encoding, done) { done(); } }),
+  });
+  try {
+    for await (const line of reader) return line;
+    throw Error('Enter the approval code from the connection email.');
+  } finally {
+    reader.close();
+    if (process.stdin.isTTY) process.stderr.write('\n');
+  }
+}
+
 async function run() {
   const {
     values,
@@ -35,6 +55,7 @@ async function run() {
       email: { type: 'string' },
       name: { type: 'string' },
       'credential-file': { type: 'string' },
+      'no-wait': { type: 'boolean' },
       channel: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
@@ -65,7 +86,13 @@ async function run() {
   if (command === 'connect') {
     if (!file || !values.email || !values.name)
       throw Error('Connect requires --email ADDRESS, --name NAME and --credential-file PATH.');
-    const result = await connect(api, file, values.email.trim().toLowerCase(), values.name.trim());
+    const result = await connect(api, file, values.email.trim().toLowerCase(), values.name.trim(), !values['no-wait']);
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+  if (command === 'confirm') {
+    if (!file) throw Error('Confirm requires --credential-file PATH.');
+    const result = await confirmConnection(api, file, readApprovalCode);
     console.log(JSON.stringify(result, null, 2));
     return;
   }

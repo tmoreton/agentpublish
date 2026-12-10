@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Mail } from 'lucide-react'
+import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { Outer, Field, Notice, useAction } from '../../components/ui'
 import { api, localPath } from '../../lib/api'
 export default function Login() {
@@ -31,12 +31,9 @@ export default function Login() {
     })
   }
   return (
-    <Outer>
+    <Outer account>
       <div className="ap-auth">
-        <span className="ap-auth-icon">
-          <Mail size={24} />
-        </span>
-        <h1>{challenge ? 'Check your email' : 'Sign in to AgentPublish'}</h1>
+        <h1>{challenge ? <>Check your <em>email</em></> : <>Sign in to <em>AgentPublish</em></>}</h1>
         <p className="ap-intro">
           {challenge
             ? 'Enter the verification code sent to ' + email + '.'
@@ -74,7 +71,7 @@ export default function Login() {
             </p>
           )}
           <Notice>{task.error}</Notice>
-          <button className="ap-button primary" disabled={!ready || task.busy}>
+          <button className="apub-btn apub-primary" disabled={!ready || task.busy}>
             {task.busy ? 'Please wait…' : challenge ? 'Open workspace' : 'Send sign-in code'}
             <ArrowRight size={16} />
           </button>

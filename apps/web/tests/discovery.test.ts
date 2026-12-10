@@ -83,7 +83,7 @@ test('public text routes work without a session and mirror the registry', async 
   assert.equal(registry.websiteUrl, url('/'))
   assert.equal(registry.name, new URL(origin).hostname.split('.').reverse().join('.') + '/agentpublish')
   for (const doc of [instructions, portable, readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')]) {
-    for (const path of ['/v1/agent-connections', '/v1/agent-connections/poll', '/v1/email/send']) {
+    for (const path of ['/v1/agent-connections', '/v1/agent-connections/approve-code', '/v1/agent-connections/poll', '/v1/email/send']) {
       assert.ok(doc.includes(path) && spec.paths[path].post, 'missing documented operation ' + path)
     }
     for (const field of ['request_id', 'poll_token', 'api_key', 'idempotency_key', 'status_url']) {

@@ -252,16 +252,90 @@ test('personal approval preserves email opt-out and suppression and permits a re
   assert.equal((await (await f.post('/poll', { poll_token: next.poll_token })).json()).api_key, connected.api_key);
 });
 
+test('the emailed code confirms only its pending connection and creates one owner-only grant on retries', async (t) => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'code-owner@example.test';
+  const { poll_token, request_id } = await f.start(email);
+  const verification_token = await f.deliver(request_id);
+  const mail = f.messages[0].mail;
+  const code = mail.text.match(/^([0-9]{8})$/m)?.[1];
+  assert.ok(code);
+  assert.match(mail.text, /give this one-time connection code to “Smoke agent”/);
+  assert.ok(mail.html?.includes(code));
+  const verify = () => f.post('/approve-code', { poll_token, code });
+  const poll = () => f.post('/poll', { poll_token });
+  assert.deepEqual(await (await poll()).json(), { status: 'pending' });
+  const review = await (await f.post('/review', { verification_token })).json();
+  assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','scopes','status'].sort());
+  assert.equal((await f.post('/approve-code', { poll_token: verification_token, code })).status, 410);
+  assert.equal(await f.store.get('email:' + hash(email), 'meta'), undefined);
+  for (const response of await Promise.all([verify(), verify(), verify()])) {
+    assert.deepEqual(await response.json(), { status: 'approved' });
+  }
+  const connected = await (await poll()).json();
+  assert.deepEqual(connected.scopes, ['email:send:personal', 'delivery:read:own']);
+  assert.equal((await f.post('/approve', { verification_token })).status, 200);
+  assert.deepEqual(await (await poll()).json(), connected);
+  const agent = await f.store.get('agent:' + connected.agent_id, 'meta');
+  assert.deepEqual(agent?.channel_ids, [connected.channel_id]);
+  assert.equal((await f.store.get('workspace:' + agent?.workspace_id, 'meta'))?.agent_count, 1);
+  const record = (await f.store.get('agent-connection:' + hash(poll_token), 'meta'))!;
+  await f.store.write([update(record, { ttl: Math.floor(Date.now() / 1000) - 1 })]);
+  assert.equal((await verify()).status, 410);
+});
+
+test('code attempts are limited across concurrent requests while link approval remains available', async (t) => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const { poll_token, request_id } = await f.start('code-limit@example.test');
+  const verification_token = await f.deliver(request_id);
+  const code = f.messages[0].mail.text.match(/^([0-9]{8})$/m)![1];
+  const wrong = (code[0] === '0' ? '1' : '0') + code.slice(1);
+  const verify = (value: string) => f.post('/approve-code', { poll_token, code: value });
+  for (const response of await Promise.all(Array.from({ length: 7 }, () => verify(wrong)))) {
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error.code, 'invalid_approval_code');
+  }
+  const record = (await f.store.get('agent-connection:' + hash(poll_token), 'meta'))!;
+  assert.equal(record.code_attempts_left, 0);
+  assert.equal((await verify(code)).status, 400);
+  assert.equal((await f.post('/poll', { poll_token })).status, 202);
+  assert.equal((await f.post('/approve', { verification_token })).status, 200);
+  assert.equal((await f.post('/poll', { poll_token })).status, 200);
+});
+
+test('code approval rechecks signup eligibility and suppression before provisioning a new owner', async (t) => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'code-eligibility@example.test';
+  const { poll_token, request_id } = await f.start(email);
+  await f.deliver(request_id);
+  const code = f.messages[0].mail.text.match(/^([0-9]{8})$/m)![1];
+  const verify = () => f.post('/approve-code', { poll_token, code });
+  process.env.PUBLIC_AGENT_ONBOARDING = 'false';
+  assert.equal((await verify()).status, 410);
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  await f.store.write([{put:{pk:'suppressed:' + hash(email), sk:'meta'}}]);
+  const suppressed = await verify();
+  assert.equal(suppressed.status, 409);
+  assert.equal((await suppressed.json()).error.code, 'delivery_suppressed');
+  assert.equal((await f.post('/poll', { poll_token })).status, 202);
+  assert.equal(await f.store.get('email:' + hash(email), 'meta'), undefined);
+});
+
 test('approval emails keep requester-supplied link targets out of both mail bodies', async (t) => {
   process.env.PUBLIC_AGENT_ONBOARDING = 'true';
   const f = fixture(); t.after(() => f.store.close());
   const agent_name = 'Release notes at https://example.test/untrusted';
   const start = await f.post('', { email: 'named-agent@example.test', agent_name });
-  const { request_id } = await start.json();
+  const { request_id, poll_token } = await start.json();
   const verification_token = await f.deliver(request_id);
   const { text, html } = f.messages[0].mail;
   assert.doesNotMatch(text, /example\.test\/untrusted/);
   assert.doesNotMatch(html!, /example\.test\/untrusted/);
+  assert.doesNotMatch(text, /one-time connection code|^[0-9]{8}$/m);
+  assert.equal((await f.post('/approve-code', { poll_token, code:'00000000' })).status, 400);
   assert.equal((await (await f.post('/review', { verification_token })).json()).agent_name, agent_name);
 });
 
@@ -271,10 +345,14 @@ test('restricted, suppressed, expired and duplicate requests cannot claim an una
   process.env.BETA_EMAILS = 'invite@example.test';
   const f = fixture(); t.after(() => f.store.close());
   const muted = await f.start('uninvited@example.test');
+  const mutedRow = (await f.store.get('agent-connection:' + hash(muted.poll_token), 'meta'))!;
+  assert.equal(mutedRow.approval_code_digest, undefined);
   assert.deepEqual(await (await f.post('/poll', { poll_token: muted.poll_token })).json(), { status: 'pending' });
   assert.equal((await f.store.query('outbox')).items.length, 0);
   await f.store.write([{ put: { pk: 'suppressed:' + hash('invite@example.test'), sk: 'meta' } }]);
-  await f.start('invite@example.test');
+  const suppressed = await f.start('invite@example.test');
+  const suppressedRow = (await f.store.get('agent-connection:' + hash(suppressed.poll_token), 'meta'))!;
+  assert.equal(suppressedRow.approval_code_digest, undefined);
   assert.equal((await f.store.query('outbox')).items.length, 0);
   process.env.PUBLIC_AGENT_ONBOARDING = 'true';
   const email = 'existing@example.test';

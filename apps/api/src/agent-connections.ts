@@ -1,9 +1,10 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { emailField, hasSignupInvitation, rateLimit, sourceIp } from './auth.js';
 import { identityForApprovedEmail, usingCognito } from './auth-provider.js';
 import { suppressKey } from './delivery-receipts.js';
+import { connectionEmailName } from './email-frame.js';
 import type { Env } from './env.js';
 import {
   agentPk, atomic, audit, bearer, channelPk, create, denied, fail, full, guard, hash, input,
@@ -18,7 +19,11 @@ export const connectionRequestInput = z.strictObject({
 });
 export const connectionPollInput = z.strictObject({ poll_token: tokenField });
 export const connectionReviewInput = z.strictObject({ verification_token: tokenField });
+export const connectionCodeInput = z.strictObject({ poll_token: tokenField, code: z.string().regex(/^[0-9]{8}$/) });
 const lifetime = 15 * 60;
+const codeAttemptLimit = 5;
+const codeDigest = (poll: string, code: string) =>
+  createHmac('sha256', poll).update('AgentPublish connection approval\0' + code).digest();
 const pollKey = (token: string) => 'agent-connection:' + hash(token);
 const verifyKey = (token: string) => 'connection-approval:' + hash(token);
 // Only a live request with its private seed AND the caller's polling secret can recover the key.
@@ -34,6 +39,10 @@ async function forReview(store: Store, token: string) {
   const ref = await fresh(store, verifyKey(token));
   return fresh(store, ref.request_pk);
 }
+async function onboardingAllowed(store: Store, email: string, binding?: Row) {
+  const open = (process.env.PUBLIC_AGENT_ONBOARDING ?? (usingCognito() ? 'false' : 'true')) === 'true';
+  return open || Boolean(binding) || await hasSignupInvitation(store, email);
+}
 
 export const agentConnections = new Hono<Env>();
 agentConnections.post('/', async (c) => {
@@ -48,18 +57,20 @@ agentConnections.post('/', async (c) => {
   const created = Date.now(), ttl = Math.floor(created / 1000) + lifetime;
   const expires_at = new Date(ttl * 1000).toISOString();
   const existing = await profile(store, 'email:' + hash(email));
-  const open = (process.env.PUBLIC_AGENT_ONBOARDING ?? (usingCognito() ? 'false' : 'true')) === 'true';
-  const eligible = open || existing || await hasSignupInvitation(store, email);
+  const sendInvitation = await onboardingAllowed(store, email, existing) && !(await profile(store, suppressKey(email)));
+  const code = sendInvitation && connectionEmailName(agent_name)
+    ? randomInt(100_000_000).toString().padStart(8, '0') : undefined;
   const request = create(pk, 'meta', {
     status: 'pending', email, agent_name, request_id, ttl, expires_at, created,
     existing_subject: existing?.user_id, credential_seed: seed, credential_hash: hash(issuedKey(poll, seed)),
+    ...(code && { approval_code_digest: codeDigest(poll, code).toString('hex'), code_attempts_left: codeAttemptLimit }),
   });
   const ops = [request];
-  if (eligible && !(await profile(store, suppressKey(email)))) {
+  if (sendInvitation) {
     ops.push(
       create(verifyKey(verification), 'meta', { request_pk: pk, ttl }),
       create('outbox', 'connection:' + request_id, {
-        kind: 'agent_connection', request_pk: pk, verification_token: verification, ttl,
+        kind: 'agent_connection', request_pk: pk, verification_token: verification, approval_code: code, ttl,
       }),
     );
   }
@@ -79,6 +90,7 @@ async function approve(store: Store, request: Row) {
   const suppressionPk = suppressKey(request.email);
   const [binding, suppression] = await Promise.all([profile(store, emailPk), profile(store, suppressionPk)]);
   if (suppression) deliverySuppressed();
+  if (!await onboardingAllowed(store, request.email, binding)) gone();
   if (request.existing_subject && binding?.user_id !== request.existing_subject) gone();
   const user = await identityForApprovedEmail(request.email, binding?.user_id);
   const tombstonePk = 'auth:deleted:' + user.id;
@@ -135,6 +147,27 @@ agentConnections.post('/approve', async (c) => {
   const { verification_token } = await input(c, connectionReviewInput);
   const store = c.get('store');
   await approve(store, await forReview(store, verification_token));
+  return c.json({ status: 'approved' });
+});
+
+agentConnections.post('/approve-code', async (c) => {
+  const { poll_token, code } = await input(c, connectionCodeInput);
+  const store = c.get('store');
+  const presented = codeDigest(poll_token, code);
+  const verified = await atomic(async () => {
+    const row = await fresh(store, pollKey(poll_token));
+    if (!row.approval_code_digest || row.code_attempts_left <= 0) return;
+    const matches = timingSafeEqual(presented, Buffer.from(row.approval_code_digest, 'hex'));
+    // Reserve the first successful verification or consume a failed attempt under
+    // the same revision check. A retry can finish a previously verified request.
+    if (!row.code_verified) {
+      await store.write([update(row, matches
+        ? { code_verified: true } : { code_attempts_left: row.code_attempts_left - 1 })]);
+    }
+    if (matches) return row;
+  });
+  if (!verified) fail(400, 'invalid_approval_code', 'Check the code in the connection email or use its confirmation link.');
+  await approve(store, verified);
   return c.json({ status: 'approved' });
 });
 

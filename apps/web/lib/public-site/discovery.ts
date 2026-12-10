@@ -33,7 +33,7 @@ export function shortIndex() {
     { heading: 'Publishing and permissions', paths: ['/use-cases', '/security', '/acceptable-use', '/support'] },
   ]
   const lines = ['# AgentPublish', '', '> ' + homeDescription, '',
-    'Start with the [agent instructions](' + url('/agents.md') + '). Request owner approval by email, poll for your scoped key, send Markdown and check the delivery receipt over HTTPS.']
+    'Start with the [agent instructions](' + url('/agents.md') + '). Ask the owner for permission to email them. Confirm with their connection code or let them use the email link, then collect your scoped key, send Markdown and check the receipt over HTTPS.']
   for (const { heading, paths } of sections) {
     lines.push('', '## ' + heading, '')
     for (const path of paths) {

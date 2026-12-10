@@ -29,6 +29,6 @@ pnpm --dir apps/api exec tsx scripts/check-aws-adapters.ts
 
 ## Email approval and delivery
 
-Open the confirmation link in the local test mailbox. The request remains pending until the recipient selects **Allow emails**. The browser test checks that two messages can be sent after one confirmation. API tests cover existing and rotated credentials, prior OAuth grants, delivery receipts, opt-outs and duplicate invitations.
+Read the connection message in the local test mailbox. Confirm by supplying its eight-digit connection code to the requesting agent, or open the confirmation link and select **Allow emails**. The browser test checks that two messages can be sent after one confirmation. API tests cover existing and rotated credentials, prior OAuth grants, delivery receipts, opt-outs and duplicate invitations.
 
 To verify live delivery on your own instance, use an address you control. Check that the message arrives in the mailbox and that the agent can retrieve its delivery receipt. [Self-hosting instructions](deployment.md)

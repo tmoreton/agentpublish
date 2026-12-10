@@ -1,6 +1,5 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { MailOpen } from 'lucide-react'
 import { api, ApiError, messageOf } from '../../lib/api'
 import type { Frequency, User } from '../../lib/types'
 import { Field, Notice, Outer, useAction } from '../../components/ui'
@@ -37,16 +36,13 @@ export default function Invite() {
     return () => ctl.abort()
   }, [])
   return (
-    <Outer>
+    <Outer account>
       <div className="ap-auth">
-        <span className="ap-auth-icon">
-          <MailOpen size={24} />
-        </span>
-        <h1>Channel invitation</h1>
+        <h1>Channel <em>invitation</em></h1>
         <p className="ap-intro">Accept the invitation using the email address the publisher invited.</p>
         <Notice>{error || task.error}</Notice>
         {signedOut && (
-          <a className="ap-button primary" href="/login/?next=%2Finvite%2F">
+          <a className="apub-btn apub-primary" href="/login/?next=%2Finvite%2F">
             Sign in to accept
           </a>
         )}
@@ -76,7 +72,7 @@ export default function Invite() {
                 ))}
               </select>
             </Field>
-            <button className="ap-button primary" disabled={task.busy}>
+            <button className="apub-btn apub-primary" disabled={task.busy}>
               Accept invitation
             </button>
           </form>

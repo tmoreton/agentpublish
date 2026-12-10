@@ -1,16 +1,7 @@
 .apub-site {
-  --paper: #fff;
-  --ink: #191a19;
-  --muted: #545651;
-  --line: #dedfda;
-  --soft: #f6f6f3;
-  --code: #20221f;
   background: var(--paper);
   color: var(--ink);
-  font:
-    400 1rem/1.55 'Inter Variable',
-    Arial,
-    sans-serif;
+  font: 400 1rem/1.55 var(--font-sans);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
@@ -70,6 +61,7 @@
   gap: 25px;
 }
 .apub-wordmark {
+  text-decoration: none;
   font-size: 1.34rem;
   font-weight: 640;
   letter-spacing: -0.068em;
@@ -538,13 +530,6 @@
   text-underline-offset: 3px;
 }
 @media (prefers-color-scheme: dark) {
-  html:not([data-theme='light']) .apub-site {
-    --paper: #181a18;
-    --ink: #f4f4ef;
-    --muted: #c0c2bb;
-    --line: #3c3f39;
-    --soft: #21231f;
-  }
   html:not([data-theme='light']) .apub-art img {
     filter: invert(1);
     mix-blend-mode: screen;
@@ -552,13 +537,6 @@
   html:not([data-theme='light']) .apub-github img {
     filter: invert(1);
   }
-}
-html[data-theme='dark'] .apub-site {
-  --paper: #181a18;
-  --ink: #f4f4ef;
-  --muted: #c0c2bb;
-  --line: #3c3f39;
-  --soft: #21231f;
 }
 html[data-theme='dark'] .apub-art img {
   filter: invert(1);

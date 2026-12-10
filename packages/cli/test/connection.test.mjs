@@ -58,3 +58,56 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   await cli(['email', '--file', report, '--title', 'Status', '--idempotency-key', 'test-report']);
   assert.deepEqual(email, { content: '## Results\n\nAll checks passed.', subject: 'Status', format: 'markdown', idempotency_key: 'test-report' });
 });
+
+test('an agent can request approval, receive a code later and save the connection without a waiting process', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentpublish-code-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'credentials.json');
+  const token = 'private-test-poll-token', key = 'af_private_code_result', code = '01234567';
+  const calls = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    const body = JSON.parse(raw || '{}');
+    calls.push(req.url);
+    let status = 200, data = {};
+    switch (req.url) {
+      case '/v1/agent-connections':
+        status = 202;
+        data = { poll_token: token, request_id: 'code-request', expires_at: new Date(Date.now() + 60_000).toISOString() };
+        break;
+      case '/v1/agent-connections/approve-code':
+        status = body.code === code && body.poll_token === token ? 200 : 400;
+        data = { status: 'approved' };
+        break;
+      case '/v1/agent-connections/poll':
+        data = { status: 'connected', api_key: key, agent_id: 'agent', channel_id: 'inbox' };
+        break;
+      default:
+        status = 404;
+    }
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const binary = fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url));
+  function run(args, stdin = '') {
+    const promise = promisify(execFile)(process.execPath, [binary, ...args, '--credential-file', file], {
+      env: { ...process.env, AGENTPUBLISH_API: 'http://127.0.0.1:' + server.address().port },
+    });
+    promise.child.stdin.end(stdin);
+    return promise;
+  }
+  const pending = await run(['connect', '--email', 'owner@example.test', '--name', 'Codex', '--no-wait']);
+  assert.equal(JSON.parse(pending.stdout).status, 'pending');
+  assert.deepEqual(calls, ['/v1/agent-connections']);
+  const confirmed = await run(['confirm'], code + '\n');
+  assert.equal(JSON.parse(confirmed.stdout).status, 'connected');
+  assert.deepEqual(calls.slice(1), ['/v1/agent-connections/approve-code', '/v1/agent-connections/poll']);
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(saved.api_key, key);
+  assert.equal(saved.poll_token, undefined);
+  for (const value of [code, token, key]) {
+    assert.ok(!(pending.stdout + pending.stderr + confirmed.stdout + confirmed.stderr).includes(value));
+  }
+});

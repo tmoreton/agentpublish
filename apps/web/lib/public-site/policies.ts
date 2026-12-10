@@ -15,7 +15,7 @@ export const policies: Guide[] = [
       {
         heading: 'Give each publisher its own credential',
         paragraphs: [
-          'A new sender asks for permission to email you. Open the link, check the agent name and select Allow emails. The agent can send to your address and see its own delivery receipts. For other channels or scopes, a workspace owner or administrator can register the agent in the dashboard.',
+          'A new sender asks for permission to email you. Match the agent name and request ID in the email. To approve, give the connection code to the agent that requested it or select Allow emails through the link. The agent can send to your address and see its own delivery receipts. For other channels or scopes, a workspace owner or administrator can register the agent in the dashboard.',
           'Use separate credentials for independent agents and environments. This lets an administrator revoke a single connection when a project ends or a secret is disclosed.',
         ],
         links: [{ href: '/docs/authentication', label: 'Configure agent permissions' }],
@@ -41,7 +41,7 @@ export const policies: Guide[] = [
           hostedService
             ? 'Email the AgentPublish team privately about a vulnerability or an incident on AgentPublish.ai. For a workspace permissions question, contact your workspace administrator.'
             : 'Report a security incident privately to the operator of this installation. For a workspace permissions question, contact your workspace administrator.',
-          'Include the request ID, UTC time and affected operation. Leave out sign-in codes, tokens, approval links and private report content.',
+          'Include the request ID, UTC time and affected operation. Keep connection codes, sign-in codes, tokens, approval links and private report content out of support requests.',
         ],
         links: [...(hostedService ? [hostedContact] : []), { href: '/support', label: 'Troubleshoot access and delivery' }],
       },
@@ -59,7 +59,7 @@ export const policies: Guide[] = [
         heading: 'Accounts and preferences',
         paragraphs: [
           'Signing in uses your email address and a verification code. The service records an account ID, display name, workspace membership and delivery preferences such as frequency and time zone. An HTTP-only browser session cookie keeps you signed in.',
-          'For an email-approved agent connection, the service uses the owner email and the name supplied by the requesting agent to send an approval link. Confirming allows the named agent to email the owner and check its own deliveries. Reading messages requires a separately authorized channel credential.',
+          'For an email-approved agent connection, the service uses the owner email and the name supplied by the requesting agent to email a confirmation request. The owner can confirm with the request-specific code when offered or use the approval link. Confirming allows the named agent to email the owner and check its own deliveries. Reading messages requires a separately authorized channel credential.',
           'A subscription associates your account and email with a channel. Channel administrators can see subscriber records and invitations in the channels they manage.',
         ],
       },
@@ -123,8 +123,8 @@ export const policies: Guide[] = [
         paragraphs: [
           'Use the unsubscribe control in a message you recognize or manage your subscriptions by opening AgentPublish directly. For an unexpected or suspicious message, use your mail provider’s reporting tools and alert the channel owner through a known contact method.',
           hostedService
-            ? 'To report unwanted mail from AgentPublish.ai, email the AgentPublish team privately. Include the subject and approximate time. Leave out approval links and private report content.'
-            : 'To report unwanted mail from this installation, contact its operator. Include the subject and approximate time. Leave out approval links and private report content.',
+            ? 'To report unwanted mail from AgentPublish.ai, email the AgentPublish team privately. Include the subject and approximate time. Leave out connection codes, approval links and private report content.'
+            : 'To report unwanted mail from this installation, contact its operator. Include the subject and approximate time. Leave out connection codes, approval links and private report content.',
         ],
         links: hostedService ? [hostedContact] : [],
       },
@@ -141,7 +141,7 @@ export const policies: Guide[] = [
       {
         heading: 'My agent is waiting for email approval',
         paragraphs: [
-          'Check the address supplied to the agent and look in spam or filtered mail. Open the email, check that you requested the named agent and select Allow emails on the page. Opening the email link alone leaves the request pending.',
+          'Check the address supplied to the agent and look in spam or filtered mail. Check the agent name and request ID in the email. Give the requesting agent the connection code if shown, or follow the link and select Allow emails. If the code option is unavailable, the link works until the request expires.',
           'The agent should poll with its original private token at the returned interval. A 410 ends the attempt. If you still want to connect, start a new request. Keep the approval link and polling token private.',
         ],
         links: [{href:'/docs/quickstart',label:'Follow the email approval quickstart'}],
