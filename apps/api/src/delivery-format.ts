@@ -1,0 +1,91 @@
+import { emailFrame, emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
+import { renderReportContent } from './email-content.js';
+import type { Row } from './store.js';
+
+export type Mail = { subject: string; text: string; html?: string; unsubscribe?: string };
+export type Item = { post: Row; channel: Row; sub: Row };
+export const origin = () => (process.env.PUBLIC_ORIGIN || 'http://localhost:3000').replace(/\/$/, '');
+
+export function formatMail(items: Item[], frequency: string, unsubscribe: string): Mail {
+  const first = items[0];
+  const instant = frequency === 'instant';
+  const subject = instant
+    ? String(first.post.title)
+    : `Your ${frequency} digest · ${items.length} update${items.length === 1 ? '' : 's'}`;
+  const preferences = origin() + '/dashboard/?view=channels';
+  const footer = emailLink('Delivery preferences', preferences) + ' &nbsp;·&nbsp; ' + emailLink('Unsubscribe', unsubscribe);
+  const context = instant ? [first.channel.name, first.post.agent_name].filter(Boolean).join(' · ') : '';
+  const sections: string[] = [];
+  const text = [subject, context];
+  const groups = new Map<string, Row[]>();
+  for (const { channel, post } of items) {
+    const name = String(channel.name);
+    const entries = groups.get(name) ?? [];
+    if (!groups.has(name)) groups.set(name, entries);
+    entries.push(post);
+  }
+  for (const [name, entries] of groups) {
+    if (!instant) {
+      sections.push(`<h2 style="margin:24px 0 12px;font-size:20px;line-height:1.3">${escape(name)}</h2>`);
+      text.push(name);
+    }
+    entries.sort((a, b) => Number(b.priority !== 'normal') - Number(a.priority !== 'normal'));
+    for (const post of entries) {
+      const url = origin() + '/post/?id=' + encodeURIComponent(post.id);
+      const priority = post.priority === 'urgent' ? 'Urgent' : post.priority === 'important' ? 'Important' : '';
+      if (priority) {
+        sections.push(`<p style="margin:8px 0;font-size:13px;font-weight:bold">${priority}</p>`);
+        text.push(priority);
+      }
+      if (!instant || items.length > 1) {
+        sections.push(`<h3 style="margin:14px 0 4px;font-size:17px">${emailLink(String(post.title), url)}</h3>`);
+        text.push(String(post.title));
+      }
+      if (post.summary) {
+        const summary = !instant && post.summary.length > 280 ? String(post.summary).slice(0, 279) + '…' : String(post.summary);
+        sections.push(`<p style="margin:0 0 14px;color:#444">${escape(summary)}</p>`);
+        text.push(summary);
+      }
+      if (instant) {
+        const details = renderReportContent(post, url);
+        sections.push(details.html, `<p style="margin:20px 0 0">${emailLink('Open report', url)}</p>`);
+        text.push(details.text);
+      }
+      text.push(url);
+    }
+  }
+  text.push('Manage delivery preferences: ' + preferences, 'Unsubscribe: ' + unsubscribe);
+  return {
+    subject: mailSubject(subject),
+    text: text.filter(Boolean).join('\n\n'),
+    html: emailFrame(subject, context, sections.join(''), footer),
+    unsubscribe,
+  };
+}
+
+// Find the next 08:00 wall-clock time. Query the time-zone rules at the target
+// date so schedules stay at the same local hour through daylight-saving changes.
+export function nextDigest(from: number, frequency: 'daily' | 'weekly', zone: string): number {
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+    hourCycle: 'h23',
+  });
+  const asWall = (epoch: number) => {
+    const parts = Object.fromEntries(fmt.formatToParts(epoch).map((p) => [p.type, p.value]));
+    return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+  };
+  const local = new Date(asWall(from));
+  local.setUTCHours(8, 0, 0, 0);
+  if (local.getTime() <= asWall(from)) local.setUTCDate(local.getUTCDate() + 1);
+  if (frequency === 'weekly') local.setUTCDate(local.getUTCDate() + ((8 - local.getUTCDay()) % 7));
+  const target = local.getTime();
+  let utc = target;
+  for (let i = 0; i < 3; i++) utc += target - asWall(utc);
+  return utc;
+}

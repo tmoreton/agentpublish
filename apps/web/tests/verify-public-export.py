@@ -1,0 +1,106 @@
+"""Validate the indexable production export with Python's standard library."""
+import json
+import os
+import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import urljoin, urlsplit
+
+
+ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).resolve().parents[1] / "out"
+ORIGIN = os.environ.get("NEXT_PUBLIC_AGENTPUBLISH_ORIGIN", "https://agentpublish.ai").rstrip("/")
+NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+
+
+class Document(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.tags = []
+        self.text = {"title": [], "h1": [], "json": []}
+        self.active = None
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        self.tags.append((tag, values))
+        if tag in ("title", "h1"):
+            self.active = tag
+        elif tag == "script" and values.get("type") == "application/ld+json":
+            self.active = "json"
+
+    def handle_endtag(self, tag):
+        if tag == self.active or (tag == "script" and self.active == "json"):
+            self.active = None
+
+    def handle_data(self, data):
+        if self.active:
+            self.text[self.active].append(data)
+
+    def match(self, tag, attr=None, value=None):
+        return [attrs for name, attrs in self.tags if name == tag and (attr is None or attrs.get(attr) == value)]
+
+
+def file_for(path):
+    file = ROOT / path.lstrip("/")
+    return file / "index.html" if file.is_dir() else file
+
+
+def validate():
+    pages = [entry.text for entry in ET.parse(ROOT / "sitemap.xml").findall("s:url/s:loc", NS)]
+    if ORIGIN + "/" not in pages:
+        sys.exit("Build the production export with AGENTPUBLISH_INDEXABLE=true first.")
+    errors, titles, summaries = [], [], []
+    spec = json.loads((ROOT / "openapi.json").read_text())
+    manifest = json.loads((ROOT / "server.json").read_text())
+    if spec["servers"][0]["url"] != ORIGIN + "/api" or manifest["remotes"][0]["url"] != ORIGIN + "/api/mcp":
+        errors.append("Published discovery files point to the wrong deployment")
+    for path in ["agents.md", "skills/agentpublish/SKILL.md"]:
+        if ORIGIN + "/api" not in (ROOT / path).read_text():
+            errors.append(f"{path} does not direct agents to this API")
+    for url in pages:
+        if urlsplit(url).netloc != urlsplit(ORIGIN).netloc:
+            errors.append(f"{url} unexpected sitemap hostname")
+            continue
+        doc = Document()
+        doc.feed(file_for(urlsplit(url).path).read_text())
+        title = "".join(doc.text["title"])
+        titles.append(title)
+        descriptions = [tag["content"] for tag in doc.match("meta", "name", "description")]
+        summaries.extend(descriptions)
+        robots = doc.match("meta", "name", "robots")
+        if not title or len(doc.match("h1")) != 1 or not doc.text["h1"] or len(descriptions) != 1:
+            errors.append(f"{url} missing or duplicated title, description or H1")
+        if [tag.get("href") for tag in doc.match("link", "rel", "canonical")] != [url]:
+            errors.append(f"{url} canonical mismatch")
+        if not robots or any("noindex" in tag["content"] for tag in robots):
+            errors.append(f"{url} is in the sitemap but disallows indexing")
+        for name in ["og:title", "og:description", "og:image", "og:url"]:
+            if not doc.match("meta", "property", name):
+                errors.append(f"{url} missing {name}")
+        if not doc.match("meta", "name", "twitter:card"):
+            errors.append(f"{url} missing Twitter card")
+        if not doc.text["json"]:
+            errors.append(f"{url} missing structured data")
+        for script in doc.text["json"]:
+            json.loads(script)
+        links = [tag.get("href", "") for tag in doc.match("a")] + [tag.get("src", "") for tag in doc.match("img")]
+        for link in links:
+            absolute = urlsplit(urljoin(url, link))
+            if absolute.netloc == urlsplit(ORIGIN).netloc and not absolute.path.startswith("/api/"):
+                if not file_for(absolute.path).is_file():
+                    errors.append(f"{url} broken link {link}")
+    for values in [pages, titles, summaries]:
+        errors.extend("Duplicate: " + key for key, count in Counter(values).items() if count > 1)
+    for private in ["/dashboard/", "/invite/", "/channel/", "/post/", "/login/", "/connect/approve/"]:
+        doc = Document()
+        doc.feed(file_for(private).read_text())
+        if ORIGIN + private in pages or not any("noindex" in m["content"] for m in doc.match("meta", "name", "robots")):
+            errors.append(f"{private} private shell must be excluded and noindex")
+    if errors:
+        sys.exit("\n".join(errors))
+    print(f"{len(pages)} public pages passed metadata, structured data, internal links, assets and privacy checks.")
+
+
+if __name__ == "__main__":
+    validate()

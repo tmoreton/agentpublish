@@ -1,0 +1,56 @@
+name: Deploy to AWS
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Deployment environment
+        required: true
+        type: choice
+        options: [dev, prod]
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: agentfeed-deploy-${{ inputs.stage }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.stage }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Verify and build the release
+        run: pnpm typecheck && pnpm test && pnpm build
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ vars.AWS_REGION }}
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+      - name: Deploy isolated stack
+        env:
+          STAGE: ${{ inputs.stage }}
+          SENDER: ${{ vars.SES_FROM }}
+          IDENTITY: ${{ vars.SES_IDENTITY }}
+          SIGNUPS: ${{ vars.PUBLIC_SIGNUP || 'false' }}
+          AGENT_ONBOARDING: ${{ vars.PUBLIC_AGENT_ONBOARDING || 'false' }}
+          BETA: ${{ vars.BETA_EMAILS }}
+          ADMIN: ${{ vars.PLATFORM_ADMIN_EMAILS }}
+          ALERT: ${{ vars.ALERT_EMAIL }}
+          WEB_DOMAIN: ${{ vars.WEB_DOMAIN }}
+          API_DOMAIN: ${{ vars.API_DOMAIN }}
+          API_CERTIFICATE_ARN: ${{ vars.API_CERTIFICATE_ARN }}
+          EMAIL_MODE: ${{ vars.EMAIL_MODE || 'simulator' }}
+          OAUTH_CLIENTS: ${{ vars.OAUTH_CLIENTS }}
+          AGENTPUBLISH_INDEXABLE: ${{ inputs.stage == 'prod' && vars.AGENTPUBLISH_INDEXABLE == 'true' && 'true' || 'false' }}
+          AGENTPUBLISH_ALLOW_TRAINING: ${{ vars.AGENTPUBLISH_ALLOW_TRAINING || 'false' }}
+        run: |
+          : "${SENDER:?Set SES_FROM to the project sender}" "${IDENTITY:?Set SES_IDENTITY to its verified SES identity}"
+          if [ -z "$OAUTH_CLIENTS" ]; then OAUTH_CLIENTS='{}'; fi
+          pnpm run deploy --require-approval never --outputs-file "$GITHUB_WORKSPACE/deployment-outputs.json" -c "region=$AWS_REGION" -c "webDomain=$WEB_DOMAIN" -c "apiDomain=$API_DOMAIN" -c "apiCertificateArn=$API_CERTIFICATE_ARN" -c "emailMode=$EMAIL_MODE" -c "oauthClients=$OAUTH_CLIENTS" -c "stage=$STAGE" -c "sender=$SENDER" -c "senderIdentity=$IDENTITY" \
+            -c "publicSignup=$SIGNUPS" -c "publicAgentOnboarding=$AGENT_ONBOARDING" -c "betaEmails=$BETA" -c "adminEmails=$ADMIN" \
+            -c "alertEmail=$ALERT"
+          python3 infrastructure/publish-site.py deployment-outputs.json --stage "$STAGE" --region "$AWS_REGION" --build

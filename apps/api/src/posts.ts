@@ -1,0 +1,615 @@
+import { Hono } from 'hono';
+import { z } from 'zod';
+import type { Env } from './env.js';
+import type { Store, Row, Op } from './store.js';
+import { attachmentIds, attachmentReferences } from './attachment-validation.js';
+import { sharedChannel } from './management.js';
+import { suppressKey } from './delivery.js';
+import {
+  atomic,
+  bearer,
+  channelPk,
+  clean,
+  create,
+  cursor,
+  denied,
+  envInt,
+  fail,
+  full,
+  guard,
+  hash,
+  human,
+  input,
+  limit,
+  membership,
+  missing,
+  now,
+  page,
+  postPk,
+  profile,
+  required,
+  resolveChannel,
+  scope,
+  site,
+  uid,
+  update,
+  userPk,
+  wsPk,
+  type Ctx,
+} from './model.js';
+
+const text = z.string().max(1000),
+  label = z.string().trim().min(1).max(200),
+  value = z.union([text, z.number()]);
+const metric = z.strictObject({ label, value, change: text.optional() });
+const link = z.strictObject({ label: label.optional(), url: z.httpUrl().max(2048) });
+const chart = {
+  label: label.optional(),
+  labels: z.array(label).min(1).max(100),
+  values: z.array(z.number()).min(1).max(100),
+};
+export const blocks = z
+  .array(
+    z.discriminatedUnion('type', [
+      metric.extend({ type: z.literal('metric') }),
+      z.strictObject({ type: z.literal('metric_group'), metrics: z.array(metric).min(1).max(24) }),
+      z.strictObject({
+        type: z.literal('table'),
+        columns: z.array(label).min(1).max(24),
+        rows: z.array(z.array(value).max(24)).max(200),
+      }),
+      z.strictObject({ type: z.literal('line_chart'), ...chart }),
+      z.strictObject({ type: z.literal('bar_chart'), ...chart }),
+      link.extend({ type: z.literal('link'), label }),
+      z.strictObject({
+        type: z.literal('attachment'),
+        attachment_id: z.string().min(1).max(100),
+        label: label.optional(),
+      }),
+    ]),
+  )
+  .max(32)
+  .superRefine((items, ctx) => {
+    for (const [i, block] of items.entries()) {
+      if (
+        (block.type === 'line_chart' || block.type === 'bar_chart') &&
+        block.labels.length !== block.values.length
+      )
+        ctx.addIssue({ code: 'custom', path: [i], message: 'Each chart label needs a value.' });
+      if (block.type === 'table' && block.rows.some((r) => r.length !== block.columns.length))
+        ctx.addIssue({
+          code: 'custom',
+          path: [i],
+          message: 'Table rows must match the column count.',
+        });
+    }
+  });
+const priority = z.enum(['normal', 'important', 'urgent']),
+  postType = z.enum(['update', 'report', 'alert', 'question', 'result']);
+export const changes = z
+  .strictObject({
+    title: z.string().trim().min(1).max(250),
+    summary: z.string().max(2000),
+    content: z.string().max(64000),
+    blocks,
+    content_format: z.enum(['markdown', 'text']),
+    attachments: z.array(z.string().min(1).max(100)).max(20),
+    links: z.array(link).max(40),
+    metadata: z
+      .record(z.string().max(100), z.union([text, z.number(), z.boolean(), z.null()]))
+      .refine((m) => Object.keys(m).length <= 64),
+    priority,
+    type: postType,
+  })
+  .partial();
+export const publishInput = changes.extend({
+  channel: z.string().min(1).max(100),
+  title: z.string().trim().min(1).max(250),
+  idempotency_key: z.string().trim().min(1).max(200).optional(),
+});
+export const posts = new Hono<Env>();
+function publicPost(post: Row) {
+  const { idempotency_key, metadata, ...body } = clean(post);
+  return body;
+}
+async function renderPost(c: Ctx, post: Row, internal = false, shareId?: string) {
+  const user = c.get('user'),
+    state = user && (await c.get('store').get(userPk(user.id), 'state:' + post.id));
+  return {
+    ...(internal ? clean(post) : publicPost(post)),
+    read: !!state?.read,
+    saved: !!state?.saved,
+    url:
+      site() + '/post/?id=' + post.id + (shareId ? '&share_id=' + encodeURIComponent(shareId) : ''),
+  };
+}
+function sizeCheck(data: unknown) {
+  if (Buffer.byteLength(JSON.stringify(data)) > 100_000)
+    fail(413, 'post_too_large', 'Posts may contain up to 100 KB of data.');
+}
+async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>) {
+  const store = c.get('store');
+  const { channel: ref, idempotency_key: bodyKey, ...bodyFields } = body;
+  const fromHeader = c.req.header('Idempotency-Key');
+  if (fromHeader && bodyKey && fromHeader !== bodyKey)
+    fail(400, 'invalid_key', 'Use one idempotency key per request.');
+  const idempotency_key = fromHeader ?? bodyKey;
+  if (idempotency_key && idempotency_key.length > 200)
+    fail(400, 'invalid_key', 'Idempotency key too long.');
+  sizeCheck(body);
+  const access = authorized ?? await resolveChannel(c, ref, 'publish'),
+    { agent, channel, key } = access;
+  if (!agent || !key) denied();
+  const created_at = now(),
+    id = uid(),
+    wk = wsPk(channel.workspace_id),
+    sort = 'post:' + created_at + ':' + id;
+  const fields = {
+    type: 'update',
+    priority: 'normal',
+    summary: '',
+    content: '',
+    blocks: [],
+    attachments: [],
+    links: [],
+    metadata: {},
+    ...bodyFields,
+  };
+  const post = {
+    pk: postPk(id),
+    sk: 'meta',
+    ...fields,
+    id,
+    channel_id: channel.id,
+    channel_name: channel.name,
+    agent_id: agent.id,
+    agent_name: agent.name,
+    workspace_id: channel.workspace_id,
+    created_at,
+    idempotency_key,
+    ...(agent.connection_key_id && { personal_recipient_id: channel.owner_id }),
+  };
+  const refData = { post_id: id, channel_id: channel.id, created_at };
+  const ik = idempotency_key ? 'idempotency:' + hash(idempotency_key) : undefined;
+  const fingerprint = hash(JSON.stringify([channel.id, fields]));
+  const outcome = await atomic(async () => {
+    const [old, workspace, count, rate, agentCount] = await Promise.all([
+      ik ? store.get(agent.pk, ik) : undefined,
+      required(store, wk),
+      store.get(wk, 'posts:' + created_at.slice(0, 7)),
+      store.get(agent.pk, 'rate:' + created_at.slice(0, 16)),
+      store.get(agent.pk, 'posts:' + created_at.slice(0, 7)),
+    ]);
+    if (old) {
+      if (old.fingerprint !== fingerprint)
+        fail(409, 'idempotency_conflict', 'The idempotency key was used with different content.');
+      const item = await required(store, postPk(old.post_id));
+      await store.write([
+        {
+          put: {
+            ...count,
+            pk: wk,
+            sk: 'posts:' + created_at.slice(0, 7),
+            count: count?.count ?? 0,
+            replays: (count?.replays ?? 0) + 1,
+            ttl: Math.floor(Date.now() / 1000) + 90 * 86400,
+          },
+          if: count?.rev ?? 'absent',
+        },
+      ]);
+      return { item, created: false };
+    }
+    if ((count?.count ?? 0) >= workspace.limits.monthly_posts)
+      full('Monthly workspace publishing allowance reached.');
+    if (
+      (agentCount?.count ?? 0) >= envInt('AGENT_MONTHLY_POST_LIMIT', workspace.limits.monthly_posts)
+    )
+      full('Monthly agent publishing allowance reached.');
+    if ((rate?.count ?? 0) >= envInt('AGENT_POSTS_PER_MINUTE', 120))
+      fail(429, 'rate_limited', 'Wait until the next minute before publishing again.');
+    const bucket = (pk: string, sk: string, r: Row | undefined, ttl: number): Op => ({
+      put: { ...r, pk, sk, count: (r?.count ?? 0) + 1, ttl },
+      if: r?.rev ?? 'absent',
+    });
+    const expiry = Math.floor(Date.now() / 1000);
+    const ops: Op[] = [
+      guard(agent),
+      guard(key),
+      guard(channel),
+      guard(workspace),
+      { put: post, if: 'absent' },
+      create(channel.pk, sort, refData),
+      create(agent.pk, sort, refData),
+      create(wk, sort, refData),
+      create('outbox', id, {
+        kind: 'post',
+        post_id: id,
+        workspace_id: channel.workspace_id,
+        channel_id: channel.id,
+        created_at,
+        ...(post.personal_recipient_id && { personal_recipient_id: post.personal_recipient_id }),
+      }),
+      bucket(wk, 'posts:' + created_at.slice(0, 7), count, expiry + 90 * 86400),
+      bucket(agent.pk, 'rate:' + created_at.slice(0, 16), rate, expiry + 120),
+      bucket(agent.pk, 'posts:' + created_at.slice(0, 7), agentCount, expiry + 90 * 86400),
+    ];
+    ops.push(
+      ...(await attachmentReferences(store, channel.id, agent.id, id, [], attachmentIds(body))),
+    );
+    if (ik) ops.push(create(agent.pk, ik, { post_id: id, fingerprint }));
+    await store.write(ops);
+    return { item: post, created: true };
+  });
+  return outcome;
+}
+// Count application-level rejects from identified agents. Preserve the original
+// response if metrics storage itself is temporarily unavailable.
+function measured(handler: (c: Ctx) => Promise<Response>) {
+  return async (c: Ctx) => {
+    try {
+      return await handler(c);
+    } catch (error) {
+      try {
+        const actor = await bearer(c),
+          store = c.get('store');
+        if (actor)
+          await atomic(async () => {
+            const pk = wsPk(actor.agent.workspace_id),
+              sk = 'publish-errors:' + now().slice(0, 7),
+              old = await store.get(pk, sk);
+            await store.write([
+              {
+                put: {
+                  pk,
+                  sk,
+                  count: (old?.count ?? 0) + 1,
+                  ttl: Math.floor(Date.now() / 1000) + 90 * 86400,
+                },
+                if: old?.rev ?? 'absent',
+              },
+            ]);
+          });
+      } catch {
+        /* Anonymous and revoked credentials have no attributable workspace. */
+      }
+      throw error;
+    }
+  };
+}
+posts.post(
+  '/v1/posts',
+  measured(async (c) => {
+    const outcome = await persistPost(c, await input(c, publishInput));
+    return c.json(
+      { ...clean(outcome.item), status: 'published', url: site() + '/post/?id=' + outcome.item.id },
+      outcome.created ? 201 : 200,
+    );
+  }),
+);
+export const emailInput = z.strictObject({
+  subject: z.string().trim().min(1).max(250),
+  content: z.string().min(1).max(64000),
+  format: z.enum(['markdown', 'text']).optional(),
+  blocks: blocks.optional(),
+  channel: z.string().min(1).max(100).optional(),
+  idempotency_key: z.string().min(1).max(200).optional(),
+});
+posts.post(
+  '/v1/email/send',
+  measured(async (c) => {
+    const args = await input(c, emailInput),
+      store = c.get('store'),
+      actor = await bearer(c);
+    if (!actor) fail(401, 'unauthorized', 'Supply a scoped agent credential.');
+    if (actor.agent.connection_key_id && args.blocks?.some(b => b.type === 'attachment'))
+      fail(403, 'forbidden', 'Personal email credentials cannot reference stored attachments.');
+    const ref = args.channel ?? actor.workspace.personal_channel_id;
+    if (!ref) fail(400, 'destination_required', 'Choose an authorized channel for this workspace.');
+    const access = await resolveChannel(c, ref, 'email');
+    const { channel } = access;
+    if (channel.purpose === 'personal_inbox') {
+      const sub = await store.get(channel.pk, 'sub:' + channel.owner_id);
+      if (
+        !sub ||
+        sub.status !== 'active' ||
+        sub.frequency === 'none' ||
+        (await store.get(suppressKey(sub.email), 'meta'))
+      )
+        fail(
+          409,
+          'recipient_unavailable',
+          'Enable email delivery for the verified personal inbox or choose an authorized channel.',
+        );
+    } else if (!channel.subscriber_count) {
+      fail(
+        409,
+        'recipient_unavailable',
+        'Invite a verified subscriber before sending to this channel.',
+      );
+    }
+    const { item } = await persistPost(c, {
+      channel: channel.id,
+      title: args.subject,
+      content: args.content,
+      content_format: args.format ?? 'markdown',
+      ...(args.blocks && { blocks: args.blocks }),
+      idempotency_key: args.idempotency_key,
+    }, access);
+    return c.json(
+      {
+        message_id: item.id,
+        post_id: item.id,
+        status: 'queued',
+        recipient_type: channel.purpose === 'personal_inbox' ? 'verified_account' : 'channel',
+        status_url: '/v1/posts/' + item.id + '/delivery-status',
+        url: site() + '/post/?id=' + item.id,
+      },
+      202,
+    );
+  }),
+);
+posts.get('/v1/posts/:id/delivery-status', async (c) => {
+  const store = c.get('store'), actor = await bearer(c),
+    post = await required(store, postPk(c.req.param('id')));
+  if (actor?.agent.connection_key_id && post.agent_id !== actor.agent.id) missing();
+  const a = await resolveChannel(c, post.channel_id, 'receipt');
+  if (a.agent ? a.agent.id !== post.agent_id : !a.admin) denied();
+  const after = cursor(c);
+  const [result, event] = await Promise.all([
+    store.query(post.pk, { prefix: 'delivery:', after, limit: limit(c) }),
+    store.get('outbox', post.id),
+  ]);
+  const counts: Record<string, number> = {};
+  for (const receipt of result.items) counts[receipt.status] = (counts[receipt.status] ?? 0) + 1;
+  const states = Object.keys(counts);
+  const expired = Date.now() - Date.parse(post.created_at) > 35 * 86400000;
+  const status =
+    states.length === 0
+      ? event
+        ? 'queued'
+        : expired
+          ? 'expired'
+          : 'awaiting_outcome'
+      : event || states.length > 1 || after || result.next
+        ? 'processing'
+        : states[0];
+  return c.json({
+    message_id: post.id,
+    status,
+    counts,
+    provider_confirmation: (counts.delivered ?? 0) > 0,
+    counts_scope: after || result.next ? 'page' : 'recorded_receipts',
+    next_cursor: page([], result.next).next_cursor,
+  });
+});
+posts.get('/v1/posts/:id', async (c) => {
+  const post = await required(c.get('store'), postPk(c.req.param('id'))),
+    a = await resolveChannel(c, post.channel_id);
+  return c.json(
+    await renderPost(
+      c,
+      post,
+      !!a.agent || a.admin,
+      a.channel.visibility === 'unlisted' ? c.req.query('share_id') : undefined,
+    ),
+  );
+});
+posts.patch('/v1/posts/:id', async (c) => {
+  const store = c.get('store'),
+    post = await required(store, postPk(c.req.param('id')));
+  const a = await resolveChannel(c, post.channel_id, 'publish');
+  if (!a.agent || !a.key || post.agent_id !== a.agent.id) denied();
+  scope(a.key, 'update');
+  const body = await input(c, changes),
+    next = { ...post, ...body, updated_at: now() };
+  sizeCheck(next);
+  const workspace = await required(store, wsPk(post.workspace_id));
+  const files = await attachmentReferences(
+    store,
+    a.channel.id,
+    a.agent.id,
+    post.id,
+    attachmentIds(post),
+    attachmentIds(next),
+  );
+  await store.write([
+    ...files,
+    guard(workspace),
+    guard(a.agent),
+    guard(a.key),
+    guard(a.channel),
+    update(post, next),
+  ]);
+  return c.json(await renderPost(c, next, true));
+});
+async function channelPosts(c: Ctx, ch: Row, internal = false, shareId?: string) {
+  const store = c.get('store'),
+    result = await store.query(ch.pk, {
+      prefix: 'post:',
+      after: cursor(c),
+      reverse: true,
+      limit: limit(c),
+    });
+  const items = await Promise.all(
+    result.items.map(async (ref) =>
+      renderPost(c, await required(store, postPk(ref.post_id)), internal, shareId),
+    ),
+  );
+  return page(items, result.next);
+}
+posts.get('/v1/channels/:id/posts', async (c) => {
+  const a = await resolveChannel(c, c.req.param('id'));
+  return c.json(await channelPosts(c, a.channel, !!a.agent || a.admin));
+});
+posts.get('/v1/public/:shareId/posts', async (c) =>
+  c.json(
+    await channelPosts(
+      c,
+      await sharedChannel(c.get('store'), c.req.param('shareId')),
+      false,
+      c.req.param('shareId'),
+    ),
+  ),
+);
+posts.get('/v1/feed', async (c) => {
+  const { workspace, user, member, store } = await membership(c),
+    size = limit(c),
+    after = cursor(c);
+  const filter = z
+    .strictObject({
+      channel: z.string().max(100).optional(),
+      agent: z.string().max(100).optional(),
+      q: z.string().max(200).optional(),
+      priority: priority.optional(),
+      type: postType.optional(),
+      saved: z.enum(['true', 'false']).optional(),
+    })
+    .parse(
+      Object.fromEntries(
+        ['channel', 'agent', 'q', 'priority', 'type', 'saved']
+          .filter((k) => c.req.query(k))
+          .map((k) => [k, c.req.query(k)]),
+      ),
+    );
+  const owners = ['owner', 'administrator'].includes(member.role),
+    partitions = new Set<string>();
+  if (filter.channel) {
+    const a = await resolveChannel(c, filter.channel);
+    if (a.channel.workspace_id !== workspace.id && !a.subscription) missing();
+    partitions.add(a.channel.pk);
+  } else {
+    if (owners) partitions.add(workspace.pk);
+    // Bounded recent-history merge. An explicitly selected channel always has a complete cursor.
+    const refs = await store.query(userPk(user.id), { prefix: 'sub:', limit: 100 });
+    for (const r of refs.items)
+      if (!owners || r.workspace_id !== workspace.id) partitions.add(channelPk(r.channel_id));
+    if (!owners) {
+      const refs = await store.query(workspace.pk, { prefix: 'channel:', limit: 100 });
+      const channels = await Promise.all(
+        refs.items.map((r) => profile(store, channelPk(r.channel_id))),
+      );
+      for (const ch of channels) if (ch?.visibility === 'public') partitions.add(ch.pk);
+    }
+  }
+  const reads = await Promise.all(
+    [...partitions].map((pk) =>
+      store.query(pk, { prefix: 'post:', after, reverse: true, limit: size }),
+    ),
+  );
+  const seen = new Set<string>(),
+    refs = reads
+      .flatMap((x) => x.items)
+      .sort((a, b) => (a.sk > b.sk ? -1 : a.sk < b.sk ? 1 : 0))
+      .filter((r) => !seen.has(r.post_id) && !!seen.add(r.post_id));
+  const candidates = refs.slice(0, size),
+    list = await Promise.all(
+      candidates.map(async (r) => {
+        const post = await profile(store, postPk(r.post_id));
+        if (
+          !post ||
+          (filter.agent && post.agent_id !== filter.agent) ||
+          (filter.type && post.type !== filter.type) ||
+          (filter.priority && post.priority !== filter.priority)
+        )
+          return;
+        if (
+          filter.q &&
+          ![post.title, post.summary, post.content]
+            .join(' ')
+            .toLowerCase()
+            .includes(filter.q.toLowerCase())
+        )
+          return;
+        // An unsubscribe, workspace role change or visibility edit can occur while collecting the page.
+        const a = await resolveChannel(c, post.channel_id).catch((e) => {
+          if (e.status === 404) return undefined;
+          throw e;
+        });
+        if (!a) return;
+        const item = await renderPost(c, post, a.admin);
+        if (filter.saved === 'true' && !item.saved) return;
+        return item;
+      }),
+    );
+  return c.json(
+    page(
+      list.filter(Boolean),
+      refs.length > size || reads.some((r) => r.next) ? candidates.at(-1)?.sk : undefined,
+    ),
+  );
+});
+posts.post('/v1/posts/:id/state', async (c) => {
+  const user = human(c),
+    store = c.get('store'),
+    post = await required(store, postPk(c.req.param('id')));
+  await resolveChannel(c, post.channel_id);
+  const data = await input(
+    c,
+    z.strictObject({ read: z.boolean().optional(), saved: z.boolean().optional() }),
+  );
+  const r = await atomic(async () => {
+    const pk = userPk(user.id),
+      sk = 'state:' + post.id,
+      old = await store.get(pk, sk),
+      fields = { read: false, saved: false, ...old, ...data, pk, sk, post_id: post.id };
+    await store.write([{ put: fields, if: old?.rev ?? 'absent' }]);
+    return fields;
+  });
+  return c.json(clean(r));
+});
+async function discussion(c: Ctx) {
+  const store = c.get('store'),
+    post = await required(store, postPk(c.req.param('id')!)),
+    a = await resolveChannel(c, post.channel_id);
+  if (a.agent) {
+    if (post.agent_id !== a.agent.id) missing();
+    scope(a.key!, 'replies');
+  } else if (!a.user || !(a.admin || a.subscription)) denied();
+  return { ...a, post, store };
+}
+posts.get('/v1/posts/:id/replies', async (c) => {
+  const { post, store } = await discussion(c),
+    result = await store.query(post.pk, { prefix: 'reply:', after: cursor(c), limit: limit(c) });
+  return c.json(
+    page(
+      result.items.map((r) => {
+        const { author_id, ...fields } = clean(r);
+        return fields;
+      }),
+      result.next,
+    ),
+  );
+});
+posts.post('/v1/posts/:id/replies', async (c) => {
+  const user = human(c),
+    { post, store, subscription } = await discussion(c),
+    { message } = await input(c, z.strictObject({ message: z.string().trim().min(1).max(8000) }));
+  const account = await required(store, userPk(user.id)),
+    id = uid(),
+    created_at = now(),
+    sk = 'reply:' + created_at + ':' + id;
+  const fields = { id, post_id: post.id, author_name: account.display_name, message, created_at };
+  const authorization =
+    subscription ?? (await store.get(wsPk(post.workspace_id), 'member:' + user.id));
+  if (!authorization) denied();
+  await store.write([
+    guard(authorization),
+    create(post.pk, sk, { ...fields, author_id: user.id }),
+    create(post.pk, 'rid:' + id, { reply_sk: sk }),
+    create(userPk(user.id), 'reply:' + id, { post_id: post.id, reply_sk: sk }),
+    create(wsPk(post.workspace_id), sk, { reply_id: id, post_id: post.id }),
+  ]);
+  return c.json(fields, 201);
+});
+posts.post('/v1/posts/:id/replies/:replyId/acknowledge', async (c) => {
+  const { agent, key, post, store } = await discussion(c);
+  if (!agent || !key) denied();
+  const ref = await store.get(post.pk, 'rid:' + c.req.param('replyId'));
+  if (!ref) missing();
+  const reply = await store.get(post.pk, ref.reply_sk);
+  if (!reply) missing();
+  const acknowledged_at = reply.acknowledged_at ?? now();
+  if (!reply.acknowledged_at)
+    await store.write([guard(agent), guard(key), update(reply, { acknowledged_at })]);
+  return c.json({ id: reply.id, post_id: post.id, acknowledged_at });
+});

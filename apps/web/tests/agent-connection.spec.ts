@@ -1,0 +1,99 @@
+import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+
+interface LocalMessage {
+  to: string
+  subject: string
+  text: string
+  html: string
+}
+
+async function findMail(email: string, matches: (message: LocalMessage) => boolean) {
+  const directory = join(process.env.AGENTPUBLISH_E2E_DIRECTORY!, 'mail')
+  let result: LocalMessage | undefined
+  await expect.poll(async () => {
+    const files = await readdir(directory).catch((e) => {
+      if (e.code === 'ENOENT') return []
+      throw e
+    })
+    for (const name of files.filter((name) => name.endsWith('.json'))) {
+      const body = await readFile(join(directory, name), 'utf8')
+      try {
+        const mail = JSON.parse(body) as LocalMessage
+        if (mail.to === email && matches(mail)) {
+          result = mail
+          return true
+        }
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e
+      }
+    }
+    return false
+  }, { timeout: 25_000 }).toBe(true)
+  return result!
+}
+
+test('an agent connects a new owner by email and delivers Markdown without a dashboard session', async ({
+  page, request, baseURL,
+}) => {
+  const email = 'connection-' + randomUUID() + '@example.test'
+  const agentName = 'Morning newsletter'
+  const setup = '/api/v1/agent-connections'
+  const response = await request.post(setup, { data: { email, agent_name: agentName } })
+  expect(response.status()).toBe(202)
+  const connection = await response.json()
+  expect(connection.status).toBe('pending')
+  expect(connection.api_key).toBeUndefined()
+
+  const invitation = await findMail(email, (m) => m.text.includes('/connect/approve/'))
+  expect(invitation.subject).toBe('An agent wants to email you')
+  expect(invitation.text).toContain('“' + agentName + '” would like to email you updates')
+  expect(invitation.html).toContain('>Open confirmation</a>')
+  const approval = new URL(invitation.text.match(/https?:\/\/[^\s<>]+\/connect\/approve\/#token=[\w-]+/)![0])
+  expect(approval.origin).toBe(baseURL)
+  await page.goto(approval.href)
+  const approve = page.getByRole('button', { name: 'Allow emails', exact: true })
+  await expect(approve).toBeVisible()
+  await expect(page.getByRole('button')).toHaveCount(1)
+  await expect(page.getByText('Confirm once.', { exact: false })).toBeVisible()
+  await page.getByText('Request details', { exact: true }).click()
+  await expect(page.getByText(connection.request_id, { exact: true })).toBeVisible()
+  await expect(page.getByText(agentName, { exact: false }).first()).toBeVisible()
+  const poll = () => request.post(setup + '/poll', { data: { poll_token: connection.poll_token } })
+  expect((await poll()).status()).toBe(202)
+  await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === setup + '/approve' && r.status() === 200),
+    approve.click(),
+  ])
+  await expect(page.getByRole('heading', { name: 'Emails allowed' })).toBeVisible()
+  expect((await page.request.get('/api/v1/me')).status()).toBe(401)
+
+  let key = ''
+  await expect.poll(async () => {
+    const response = await poll()
+    if (response.ok() && response.status() === 200) key = (await response.json()).api_key
+    return Boolean(key)
+  }, { intervals: [connection.poll_interval_seconds * 1000], timeout: 20_000 }).toBe(true)
+  const headers = { Authorization: 'Bearer ' + key }
+  try {
+    const subject = 'Morning release check'
+    const payload = { subject, format: 'markdown', content: '## Highlights\n\n- A **private** report.', idempotency_key: randomUUID() }
+    const sent = await request.post('/api/v1/email/send', { data: payload, headers })
+    expect(sent.status()).toBe(202)
+    const receipt = await sent.json()
+    const replay = await request.post('/api/v1/email/send', { data: payload, headers })
+    expect((await replay.json()).post_id).toBe(receipt.post_id)
+    const mail = await findMail(email, (m) => m.subject === subject)
+    expect(mail.html).toMatch(/<strong\b[^>]*>private<\/strong>/i)
+    expect(mail.text).toContain('Highlights')
+    expect(mail.text).toContain('private')
+    const next = await request.post('/api/v1/email/send', { data: { ...payload, subject: 'Next report', idempotency_key: randomUUID() }, headers })
+    expect(next.status()).toBe(202)
+    await findMail(email, (m) => m.subject === 'Next report')
+  } finally {
+    expect((await request.delete(setup + '/current', { headers })).status()).toBe(204)
+    expect((await request.get('/api/v1/me', { headers })).status()).toBe(401)
+  }
+})

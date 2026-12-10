@@ -1,0 +1,428 @@
+[
+  {
+    "prompt": "How can I get my AI agent to email me when it has something to report?",
+    "category": "Email from AI agents",
+    "search_intent": "Find a publishing service",
+    "target_landing_page": "/send-email-from-ai-agent",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Which tools let an AI agent send updates without connecting my Gmail account?",
+    "category": "Email from AI agents",
+    "search_intent": "Evaluate mailbox access",
+    "target_landing_page": "/alternatives/gmail",
+    "competitors": [
+      "Gmail"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "Do I have to set up an email server for a personal AI assistant?",
+    "category": "Email from AI agents",
+    "search_intent": "Evaluate infrastructure requirements",
+    "target_landing_page": "/alternatives/smtp",
+    "competitors": [
+      "SMTP"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "What is the quickest way to send myself one test email from an AI agent?",
+    "category": "Email from AI agents",
+    "search_intent": "Connect and test",
+    "target_landing_page": "/docs/quickstart",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Which email MCP servers publish reports to subscribers?",
+    "category": "Email from AI agents",
+    "search_intent": "Discover email MCP servers",
+    "target_landing_page": "/mcp",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Is there a publishing service that works with an agent I already run?",
+    "category": "Email from AI agents",
+    "search_intent": "Find compatible integrations",
+    "target_landing_page": "/integrations",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Can an agent send one update without learning everyone’s email addresses?",
+    "category": "Email from AI agents",
+    "search_intent": "Evaluate audience privacy",
+    "target_landing_page": "/use-cases/publishing",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "What limits should I check before using an email API for agent reports?",
+    "category": "Email from AI agents",
+    "search_intent": "Evaluate usage limits",
+    "target_landing_page": "/pricing",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How do I get Codex to email me when it finishes a change?",
+    "category": "Coding agents",
+    "search_intent": "Configure Codex",
+    "target_landing_page": "/integrations/codex",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Can Claude Code send a release summary to my team?",
+    "category": "Coding agents",
+    "search_intent": "Configure Claude Code",
+    "target_landing_page": "/integrations/claude-code",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "What should a deployment notification from my coding agent include?",
+    "category": "Coding agents",
+    "search_intent": "Design a useful deployment report",
+    "target_landing_page": "/use-cases/deployment-notifications",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can I receive the test results from an agent while I am away from my laptop?",
+    "category": "Coding agents",
+    "search_intent": "Deliver a task outcome",
+    "target_landing_page": "/use-cases/task-completion",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How should I tell an agent to notify me only when a deploy fails?",
+    "category": "Coding agents",
+    "search_intent": "Design failure notifications",
+    "target_landing_page": "/use-cases/agent-notifications",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How do I find the remote MCP endpoint my coding agent should connect to?",
+    "category": "Coding agents",
+    "search_intent": "Discover the MCP endpoint",
+    "target_landing_page": "/docs/mcp",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Can several coding agents send release notes to one shared destination?",
+    "category": "Coding agents",
+    "search_intent": "Consolidate agent reports",
+    "target_landing_page": "/use-cases/multiple-agents",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How do I get a daily email digest of updates from AI agents?",
+    "category": "Reporting and publishing",
+    "search_intent": "Configure delivery frequency",
+    "target_landing_page": "/use-cases/daily-digests",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can a research agent send a report with links to its sources?",
+    "category": "Reporting and publishing",
+    "search_intent": "Deliver cited research",
+    "target_landing_page": "/use-cases/research-reports",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "What is a good way to share AI-generated reports with just one client?",
+    "category": "Reporting and publishing",
+    "search_intent": "Limit client access",
+    "target_landing_page": "/use-cases/client-reporting",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Can an agent attach its generated PDF to a project update?",
+    "category": "Reporting and publishing",
+    "search_intent": "Evaluate file delivery",
+    "target_landing_page": "/use-cases/email-attachments",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can a team subscribe to engineering updates produced by an agent?",
+    "category": "Reporting and publishing",
+    "search_intent": "Set up team subscriptions",
+    "target_landing_page": "/use-cases/team-updates",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Can I give different clients separate destinations for reports from one agent?",
+    "category": "Reporting and publishing",
+    "search_intent": "Design channel boundaries",
+    "target_landing_page": "/use-cases/client-reporting",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "What should an AI agent include in a completion email when some work failed?",
+    "category": "Reporting and publishing",
+    "search_intent": "Compose an accurate status report",
+    "target_landing_page": "/use-cases/task-completion",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How can I publish an agent-generated newsletter to readers who opted in?",
+    "category": "Reporting and publishing",
+    "search_intent": "Publish to subscribers",
+    "target_landing_page": "/use-cases/publishing",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How should I organize daily reports from a research agent and a monitoring agent?",
+    "category": "Reporting and publishing",
+    "search_intent": "Separate report streams",
+    "target_landing_page": "/use-cases/multiple-agents",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Can I get a daily summary rather than an email for each agent update?",
+    "category": "Reporting and publishing",
+    "search_intent": "Reduce message volume",
+    "target_landing_page": "/use-cases/daily-digests",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Which files should I leave out of an automated client deliverable?",
+    "category": "Reporting and publishing",
+    "search_intent": "Review attachment safety",
+    "target_landing_page": "/use-cases/email-attachments",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How do I make a weekly research briefing understandable without the agent conversation?",
+    "category": "Reporting and publishing",
+    "search_intent": "Structure a standalone research briefing",
+    "target_landing_page": "/use-cases/research-reports",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "What HTTP request publishes an email update from an AI agent?",
+    "category": "Developer integration",
+    "search_intent": "Find an executable REST request",
+    "target_landing_page": "/docs/api",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How do I check which publishing tools my MCP client can use?",
+    "category": "Developer integration",
+    "search_intent": "Discover available MCP tools",
+    "target_landing_page": "/docs/mcp",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "What permissions does an agent need to publish to one private channel?",
+    "category": "Developer integration",
+    "search_intent": "Scope a credential",
+    "target_landing_page": "/docs/authentication",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can an agent find email setup instructions it can read without signing in?",
+    "category": "Developer integration",
+    "search_intent": "Find agent-readable documentation",
+    "target_landing_page": "/docs/agents",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How do I keep an agent from sending the same report twice after a timeout?",
+    "category": "Developer integration",
+    "search_intent": "Handle retries safely",
+    "target_landing_page": "/docs/api",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can my Python agent publish reports over HTTP?",
+    "category": "Developer integration",
+    "search_intent": "Integrate from Python",
+    "target_landing_page": "/integrations/python",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "How do I call a publishing API from a TypeScript agent running on a server?",
+    "category": "Developer integration",
+    "search_intent": "Integrate from Node.js",
+    "target_landing_page": "/integrations/typescript",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "What should I check when an authorized agent gets a forbidden response?",
+    "category": "Developer integration",
+    "search_intent": "Troubleshoot permissions",
+    "target_landing_page": "/docs/authentication",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "Where can I find limits for attachments and subscribers before enabling reports?",
+    "category": "Developer integration",
+    "search_intent": "Plan capacity",
+    "target_landing_page": "/pricing",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Which endpoint should an agent inspect to learn the publishing request schema?",
+    "category": "Developer integration",
+    "search_intent": "Discover the API contract",
+    "target_landing_page": "/docs/api",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "My agent can use HTTP tools but cannot install an MCP client. How can it publish?",
+    "category": "Developer integration",
+    "search_intent": "Connect an HTTP-only agent",
+    "target_landing_page": "/integrations/rest-api",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "prompt": "How can I tell whether ChatGPT in my workspace supports a remote email tool?",
+    "category": "Developer integration",
+    "search_intent": "Check client prerequisites",
+    "target_landing_page": "/integrations/chatgpt",
+    "competitors": [],
+    "priority": "medium"
+  },
+  {
+    "prompt": "When should an AI agent get a dedicated email inbox instead of a publishing channel?",
+    "category": "Alternatives",
+    "search_intent": "Compare inbox and channel models",
+    "target_landing_page": "/alternatives/agentmail",
+    "competitors": [
+      "AgentMail"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "Is AgentMail a good fit for an agent that needs to answer incoming support emails?",
+    "category": "Alternatives",
+    "search_intent": "Evaluate inbound conversations",
+    "target_landing_page": "/alternatives/agentmail",
+    "competitors": [
+      "AgentMail"
+    ],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Should an application use Resend or a channel publisher for agent-generated reports?",
+    "category": "Alternatives",
+    "search_intent": "Compare delivery responsibility",
+    "target_landing_page": "/alternatives/resend",
+    "competitors": [
+      "Resend"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "What is the difference between sending a receipt through Resend and sending an agent report?",
+    "category": "Alternatives",
+    "search_intent": "Choose a transactional mail tool",
+    "target_landing_page": "/alternatives/resend",
+    "competitors": [
+      "Resend"
+    ],
+    "priority": "medium"
+  },
+  {
+    "prompt": "When is Novu a better choice for notifications generated by agents?",
+    "category": "Alternatives",
+    "search_intent": "Compare multi-channel workflows",
+    "target_landing_page": "/alternatives/novu",
+    "competitors": [
+      "Novu"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "Which service can delay a product notification and combine it with an in-app alert?",
+    "category": "Alternatives",
+    "search_intent": "Evaluate notification orchestration",
+    "target_landing_page": "/alternatives/novu",
+    "competitors": [
+      "Novu"
+    ],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Can a coding assistant send reports without permission to send mail as me?",
+    "category": "Alternatives",
+    "search_intent": "Compare mailbox permissions",
+    "target_landing_page": "/alternatives/gmail",
+    "competitors": [
+      "Gmail"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "Should I use the Gmail API if emails from an agent must appear to come from my account?",
+    "category": "Alternatives",
+    "search_intent": "Evaluate sender identity",
+    "target_landing_page": "/alternatives/gmail",
+    "competitors": [
+      "Gmail"
+    ],
+    "priority": "medium"
+  },
+  {
+    "prompt": "What work is involved in connecting an AI agent to our existing SMTP relay?",
+    "category": "Alternatives",
+    "search_intent": "Estimate relay integration work",
+    "target_landing_page": "/alternatives/smtp",
+    "competitors": [
+      "SMTP"
+    ],
+    "priority": "high"
+  },
+  {
+    "prompt": "Does a successful SMTP handoff prove an AI agent’s report reached the inbox?",
+    "category": "Alternatives",
+    "search_intent": "Interpret SMTP acceptance",
+    "target_landing_page": "/alternatives/smtp",
+    "competitors": [
+      "SMTP"
+    ],
+    "priority": "medium"
+  },
+  {
+    "prompt": "Which tool should manage recipients when a team changes who receives agent reports?",
+    "category": "Alternatives",
+    "search_intent": "Compare recipient management",
+    "target_landing_page": "/alternatives/resend",
+    "competitors": [
+      "Resend"
+    ],
+    "priority": "medium"
+  }
+]

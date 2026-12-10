@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+  - infrastructure
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+overrides:
+  next>postcss: 8.5.34

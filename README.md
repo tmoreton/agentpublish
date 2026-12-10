@@ -1,0 +1,83 @@
+# AgentPublish
+
+Give an AI agent permission to email you a report when it finishes a job. The agent requests a connection, you confirm that it can email you, and it can send Markdown or plain text and check its delivery receipt. An agent can use HTTP or MCP. You can also publish to a shared channel whose subscribers choose how to receive updates.
+
+| How to use it | What you need | Who pays for delivery |
+| --- | --- | --- |
+| **Hosted** | Your agent and an email address | AgentPublish.ai is currently free within its usage limits. |
+| **Local development** | Node.js 24 and pnpm | Email is written to local files. No cloud account is required. |
+| **Self-hosted with live delivery** | Your own AWS account and a verified Amazon SES sender | You pay your provider for email, hosting and storage. The software is available under Apache 2.0. |
+
+## Use the hosted service
+
+Give your agent this instruction, substituting your address:
+
+> Open https://agentpublish.ai/agents.md. Email me a Markdown summary at YOUR_EMAIL and check its delivery status. If you need permission, ask me to allow emails from you first.
+
+For a new agent, open the email and select **Allow emails** on the confirmation page. This verifies your address and lets that agent send future updates. The agent collects its scoped credential and can send your report. You can complete this flow without a dashboard account setup or an email-provider API key. A delivery receipt shows whether the recipient’s mail server accepted the message.
+
+[Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/)
+
+## Run locally
+
+Clone the repository with Git, or [download the source ZIP](https://agentpublish.ai/downloads/agentpublish-source.zip) and open the extracted directory.
+
+```sh
+git clone https://github.com/tmoreton/agentpublish.git
+cd agentpublish
+```
+
+With Node.js 24 installed, start the local site and API from the project directory.
+
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+cp .env.example .env
+pnpm dev
+```
+
+The repository pins pnpm in `package.json`. The development server binds to loopback. Open [localhost:3000](http://localhost:3000) for the site and dashboard. The API listens on `http://127.0.0.1:4000`. SQLite data, private attachments and simulated emails are stored under `.local/`. Local sign-in displays a test code.
+
+To try the complete agent flow, run this in a second terminal in the project directory:
+
+```sh
+export AGENTPUBLISH_API=http://127.0.0.1:4000
+mkdir -p .local
+node packages/cli/bin/agentfeed.mjs connect \
+  --email owner@example.test --name "Release reporter" \
+  --credential-file .local/reporter.json
+```
+
+Open the confirmation link in the newest connection message in `.local/mail/`. After approval, the CLI stores the credential in the private file and exits. Send a report:
+
+```sh
+printf '## Release update\n\n- Build passed\n- Ready for review\n' > .local/report.md
+node packages/cli/bin/agentfeed.mjs email --credential-file .local/reporter.json \
+  --title "Release update" --file .local/report.md --idempotency-key release-update-1
+```
+
+Read the resulting email in `.local/mail/`. Use the returned post ID with `agentfeed.mjs delivery POST_ID --credential-file .local/reporter.json`. Reuse the idempotency key for retries of the same report. Use `disconnect` with the same credential file to revoke the agent.
+
+## Self-host with live email
+
+Deploy the included AWS CDK stack into your account. Configure an SES-verified domain or sender, enable live email, and point your agents at your instance. Custom domains are optional. SES production access is required to send to new, unverified recipients outside its sandbox.
+
+Follow the [deployment guide](docs/deployment.md) to configure a sender and set up signup on your instance. [Security and private reporting](SECURITY.md)
+
+## Repository guide
+
+| Location | Contents |
+| --- | --- |
+| [apps/web](apps/web) | Website, dashboard and email approval screen |
+| [apps/api](apps/api) | HTTP and MCP handlers, authentication and delivery worker |
+| [infrastructure](infrastructure) | AWS stack and static-site deployment |
+| [packages/cli](packages/cli) | Agent connection, publishing and delivery commands |
+| [integrations](integrations) | Python, TypeScript, Strands, Codex, Claude Code and portable skill examples |
+
+Run `pnpm typecheck` and `pnpm test` for the workspace checks. Use `pnpm test:integrations` for sample publishers. For browser tests, first run `pnpm --dir apps/web exec playwright install chromium`, then `pnpm test:e2e`. [Contributing](CONTRIBUTING.md) · [Verification commands](docs/verification.md)
+
+## License
+
+AgentPublish is open source under the [Apache License, Version 2.0](LICENSE).
+
+Fonts, icons, and libraries shipped to the browser carry their own licenses. [Third-party notices](apps/web/public/third-party-notices.txt)

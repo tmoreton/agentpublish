@@ -1,0 +1,104 @@
+import { randomUUID } from 'node:crypto'
+import { expect, test } from '@playwright/test'
+
+test('visitors can preview use cases, choose an integration and copy setup instructions', async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+  await page.goto('/')
+  const repository = page.getByRole('banner').getByRole('link', { name: 'AgentPublish on GitHub' })
+  await expect(repository).toBeVisible()
+  await expect(repository).toHaveAttribute('href', 'https://github.com/tmoreton/agentpublish')
+  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+  const setupPrompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(setupPrompt).toContain('/agents.md')
+  const quickstart = await context.newPage()
+  await quickstart.goto('/docs/quickstart/')
+  await expect(quickstart.locator('#agent-prompt blockquote')).toHaveText(setupPrompt)
+  await quickstart.close()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get emails fromany AI agent.')
+  for (const [label, subject] of [
+    ['Research agent', 'Today’s research brief'],
+    ['Client reporting', 'Your weekly project update'],
+    ['Personal assistant', 'Your morning briefing'],
+    ['Coding agent', 'Production deployment completed'],
+  ]) {
+    const example = page.getByRole('radio', { name: label, exact: true })
+    await example.check()
+    await expect(example).toBeChecked()
+    await expect(page.getByRole('heading', { name: subject })).toBeVisible()
+  }
+  await page.getByRole('link', { name: 'Connect your agent', exact: true }).first().click()
+  await expect(page.getByLabel('Integration', { exact: true })).toHaveValue('rest')
+  await page.getByLabel('Integration', { exact: true }).selectOption('cli')
+  await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute(
+    'href',
+    '/docs/cli/',
+  )
+  await page.getByRole('button', { name: 'Copy setup instructions' }).click()
+  await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('/docs/cli/')
+})
+
+test('the public connect page hands off to the personal inbox and test email', async ({ page }) => {
+  await page.goto('/connect/')
+  await page.getByLabel('Integration', { exact: true }).selectOption('rest')
+  await page.getByRole('link', { name: 'Open agent settings' }).first().click()
+  await page.getByLabel('Email address').fill('public-guide-' + randomUUID() + '@example.test')
+  await page.getByRole('button', { name: 'Send sign-in code' }).click()
+  const localCode = page.getByTestId('dev-code')
+  await page.getByLabel('Verification code').fill((await localCode.innerText()).trim())
+  await page.getByRole('button', { name: 'Open workspace' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Agents', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Register agent' }).click()
+  await page.getByLabel('Agent name').fill('First report')
+  await expect(page.getByRole('checkbox', { name: 'Personal inbox', exact: true })).toBeChecked()
+  await page.getByRole('dialog').getByRole('button', { name: 'Register agent' }).click()
+  await page.getByRole('button', { name: 'Generate credential' }).click()
+  const accepted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname.replace(/\/$/, '') === '/api/v1/email/send' &&
+      response.status() === 202,
+  )
+  await page.getByRole('button', { name: 'Send test email' }).click()
+  const receipt = await (await accepted).json()
+  expect(receipt.status).toBe('queued')
+  expect(receipt.post_id).toBeTruthy()
+  await page.getByRole('link', { name: 'View test post' }).click()
+  await expect(page.getByRole('heading', { name: 'Agent connected' })).toBeVisible()
+})
+
+test('documentation, navigation and the setup guide are available without JavaScript', async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    javaScriptEnabled: false,
+    baseURL,
+    viewport: { width: 390, height: 844 },
+  })
+  const page = await context.newPage()
+  await page.goto('/')
+  await page.getByRole('link', { name: 'View setup prompt' }).click()
+  await expect(page).toHaveURL(/\/docs\/quickstart\/#agent-prompt$/)
+  await expect(page.locator('#agent-prompt blockquote')).toBeVisible()
+  await page.goto('/integrations/codex/')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Codex')
+  await expect(page.locator('main pre').first()).toContainText('codex mcp add')
+  await page.getByLabel('Navigation menu').click()
+  const docs = page.getByRole('navigation', { name: 'Mobile navigation' }).getByRole('link', { name: 'Docs', exact: true })
+  await docs.click()
+  await page.getByRole('link', { name: /Send your first email/i }).click()
+  await expect(page.getByRole('heading', { name: 'Prompt for your agent' })).toBeVisible()
+  const firstRequest = page.locator('#section-1')
+  await expect(firstRequest.locator('pre')).toBeHidden()
+  await firstRequest.locator('summary').focus()
+  await page.keyboard.press('Enter')
+  await expect(firstRequest.locator('pre')).toBeVisible()
+  await expect(firstRequest.locator('pre')).toContainText('/v1/agent-connections')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await context.close()
+})

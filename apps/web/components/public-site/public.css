@@ -1,0 +1,775 @@
+.apub-site {
+  --paper: #fff;
+  --ink: #191a19;
+  --muted: #545651;
+  --line: #dedfda;
+  --soft: #f6f6f3;
+  --code: #20221f;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    400 1rem/1.55 'Inter Variable',
+    Arial,
+    sans-serif;
+  min-height: 100vh;
+  -webkit-font-smoothing: antialiased;
+}
+.apub-site * {
+  box-sizing: border-box;
+}
+.apub-site h1,
+.apub-site h2,
+.apub-site h3,
+.apub-site p {
+  margin: 0;
+}
+.apub-site a {
+  color: inherit;
+  text-decoration: none;
+}
+.apub-site button,
+.apub-site summary {
+  cursor: pointer;
+}
+.apub-site button {
+  font: inherit;
+  color: inherit;
+}
+.apub-site em {
+  font-family: 'Instrument Serif', Georgia, serif;
+  font-weight: 400;
+}
+.apub-wrap {
+  width: min(1184px, calc(100% - clamp(40px, 10vw, 152px)));
+  margin-inline: auto;
+}
+.apub-header {
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+  position: relative;
+  z-index: 5;
+}
+.apub-header-inner,
+.apub-header-actions,
+.apub-desktop-nav,
+.apub-actions,
+.apub-wordmark,
+.apub-btn,
+.apub-protocols,
+.apub-kicker,
+.apub-copy,
+.apub-pane-label,
+.apub-mail-by,
+.apub-speaker {
+  display: flex;
+  align-items: center;
+}
+.apub-header-inner {
+  height: 76px;
+  justify-content: space-between;
+  gap: 25px;
+}
+.apub-wordmark {
+  font-size: 1.34rem;
+  font-weight: 640;
+  letter-spacing: -0.068em;
+  gap: 9px;
+  width: max-content;
+}
+.apub-wordmark img {
+  border-radius: 8px;
+}
+.apub-desktop-nav {
+  gap: clamp(15px, 2.05vw, 34px);
+}
+.apub-desktop-nav a,
+.apub-signin {
+  font-size: 0.89rem;
+  color: var(--muted);
+  font-weight: 480;
+}
+.apub-desktop-nav a:hover,
+.apub-signin:hover,
+.apub-footer-link:hover,
+.apub-protocols a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.apub-header-actions {
+  gap: 22px;
+}
+.apub-github {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 7px;
+}
+.apub-github:hover {
+  background: var(--soft);
+}
+.apub-desktop-nav a[aria-current],
+.apub-mobile-nav a[aria-current] {
+  font-weight: 630;
+  color: var(--ink);
+}
+.apub-mobile-nav {
+  display: none;
+}
+.apub-btn {
+  justify-content: center;
+  gap: 9px;
+  font-size: 0.91rem;
+  font-weight: 570;
+  line-height: 1.25;
+  min-height: 47px;
+  padding: 12px 19px;
+  border: 1px solid var(--ink);
+  border-radius: 7px;
+  width: max-content;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.apub-site .apub-primary {
+  background: var(--ink);
+  color: var(--paper);
+}
+.apub-site button.apub-btn {
+  font-size: 0.91rem;
+  font-weight: 570;
+  line-height: 1.25;
+}
+.apub-site .apub-primary:hover {
+  background: var(--muted);
+}
+.apub-secondary {
+  background: var(--paper);
+  border-color: #bfc1bb;
+}
+.apub-secondary:hover {
+  background: var(--soft);
+}
+.apub-btn.apub-small {
+  min-height: 36px;
+  padding: 8px 15px;
+  font-size: 0.85rem;
+}
+.apub-kicker,
+.apub-protocols,
+.apub-pane-label,
+.apub-speaker,
+.apub-caption,
+.apub-code-bar {
+  font-family: 'IBM Plex Mono', monospace;
+}
+.apub-kicker {
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+  letter-spacing: 0.095em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+.apub-rule {
+  width: 24px;
+  height: 1px;
+  background: currentColor;
+  display: inline-block;
+}
+.apub-hero {
+  display: grid;
+  grid-template-columns: 1.04fr 1fr;
+  align-items: center;
+  gap: 18px;
+  padding-block: clamp(56px, 6.6vw, 104px) clamp(53px, 6.25vw, 96px);
+}
+.apub-hero h1 {
+  font-weight: 520;
+  letter-spacing: -0.073em;
+  font-size: clamp(3.6rem, 6.22vw, 5.45rem);
+  line-height: 0.99;
+  margin: 22px 0 23px;
+}
+.apub-hero h1 em {
+  font-size: 1.08em;
+  letter-spacing: -0.045em;
+}
+.apub-hero-copy > p {
+  max-width: 490px;
+  font-size: clamp(1rem, 1.2vw, 1.12rem);
+  line-height: 1.65;
+  color: var(--muted);
+  letter-spacing: -0.017em;
+}
+.apub-actions {
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 28px;
+}
+.apub-protocols {
+  gap: 12px;
+  margin-top: 18px;
+  font-size: 0.76rem;
+  letter-spacing: 0.025em;
+  color: var(--muted);
+}
+.apub-protocols b {
+  font-weight: 400;
+  opacity: 0.7;
+}
+.apub-art {
+  width: 100%;
+  max-width: 565px;
+  justify-self: end;
+  margin-top: 0;
+}
+.apub-art img {
+  width: 100%;
+  height: auto;
+  display: block;
+  mix-blend-mode: multiply;
+}
+.apub-band {
+  background: var(--soft);
+  border-block: 1px solid var(--line);
+}
+.apub-demo-section {
+  padding-block: 54px 50px;
+}
+.apub-demo-head .apub-kicker {
+  margin-bottom: 11px;
+}
+.apub-site h2 {
+  font-size: clamp(2rem, 3.5vw, 3.35rem);
+  line-height: 1.1;
+  letter-spacing: -0.06em;
+  font-weight: 510;
+}
+.apub-demo-head > p,
+.apub-faq details p {
+  color: var(--muted);
+  line-height: 1.6;
+  letter-spacing: -0.012em;
+}
+.apub-demo-head > p {
+  margin-top: 12px;
+}
+.apub-demo-box {
+  min-inline-size: 0;
+  margin-inline: 0;
+  padding: 0;
+  margin-top: 25px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--paper);
+}
+.apub-demo-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  background: var(--paper);
+  padding: 9px;
+  gap: 5px;
+  border-bottom: 1px solid var(--line);
+}
+.apub-demo-tabs label {
+  position: relative;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  background: transparent;
+  padding: 9px 14px;
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+.apub-demo-tabs label:has(input:checked) {
+  background: var(--ink);
+  color: var(--paper);
+}
+.apub-demo-tabs label:hover:not(:has(input:checked)) {
+  background: var(--soft);
+}
+.apub-demo-body {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.apub-terminal,
+.apub-inbox {
+  padding: 24px 28px 28px;
+}
+.apub-terminal {
+  background: #20221f;
+  color: #f2f3ee;
+  font-family: 'IBM Plex Mono', monospace;
+}
+.apub-pane-label {
+  gap: 9px;
+  font-size: 0.77rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.apub-terminal .apub-pane-label {
+  color: #c6c9c1;
+}
+.apub-terminal .apub-speaker {
+  font-size: 0.75rem;
+  color: #c4c8bf;
+  gap: 5px;
+  margin: 24px 0 5px;
+}
+.apub-terminal p {
+  font-size: 0.88rem;
+  line-height: 1.7;
+  max-width: 48ch;
+}
+.apub-cursor {
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 5px;
+  vertical-align: middle;
+  background: #c9ccc6;
+}
+.apub-inbox {
+  background: var(--paper);
+}
+.apub-inbox .apub-pane-label {
+  color: var(--muted);
+}
+.apub-mail-body {
+  margin-top: 20px;
+}
+.apub-mail-by {
+  gap: 7px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.apub-mail-by span {
+  color: var(--muted);
+  font-weight: 400;
+}
+.apub-mail-body h3 {
+  font-size: 1.22rem;
+  letter-spacing: -0.045em;
+  font-weight: 580;
+  margin: 12px 0 3px;
+}
+.apub-mail-body p,
+.apub-mail-body li {
+  font-size: 0.86rem;
+}
+.apub-mail-body ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.apub-mail-body li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.apub-site .apub-caption {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.6;
+}
+.apub-faq {
+  display: grid;
+  gap: 32px;
+}
+.apub-code {
+  border: 1px solid #454740;
+  border-radius: 8px;
+  background: #20221f;
+  color: #f2f4ed;
+  overflow: hidden;
+  max-width: 100%;
+  min-width: 0;
+}
+.apub-code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  border-bottom: 1px solid #41433d;
+  font-size: 0.78rem;
+  padding: 10px 15px;
+  color: #d9dbd4;
+}
+.apub-site .apub-copy {
+  border: 1px solid currentColor;
+  background: transparent;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  line-height: 1.2;
+}
+.apub-code pre {
+  padding: 18px;
+  margin: 0;
+  overflow-x: auto;
+  tab-size: 2;
+  font:
+    400 0.82rem/1.65 'IBM Plex Mono',
+    monospace;
+  color: #ebece8;
+}
+.apub-code code {
+  font: inherit;
+}
+.apub-faq {
+  grid-template-columns: 0.85fr 1.4fr;
+}
+.apub-faq details {
+  border-top: 1px solid var(--line);
+}
+.apub-faq summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 0;
+  font-weight: 520;
+}
+.apub-site summary::-webkit-details-marker {
+  display: none;
+}
+.apub-faq summary:after {
+  content: '+';
+  color: var(--muted);
+  font-weight: 400;
+}
+.apub-faq details[open] summary:after {
+  content: '−';
+}
+.apub-faq details p {
+  margin: 0 0 16px;
+}
+.apub-footer {
+  padding: 38px 0 24px;
+  border-top: 1px solid var(--line);
+}
+.apub-footer-grid {
+  display: grid;
+  align-items: start;
+  grid-template-columns: 1.8fr 1fr 1fr;
+  gap: 28px;
+}
+.apub-footer-policies {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 22px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.apub-footer-policies a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.apub-footer h2 {
+  font-size: 0.88rem;
+  letter-spacing: 0;
+  font-weight: 600;
+  margin: 6px 0 12px;
+}
+.apub-footer-link {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  color: var(--muted) !important;
+  font-size: 0.86rem;
+  padding: 3px 0;
+}
+.apub-connection label {
+  display: block;
+  font-size: 0.9rem;
+  font-weight: 550;
+  margin-bottom: 6px;
+}
+.apub-connection select {
+  border: 1px solid var(--line);
+  padding: 9px;
+  border-radius: 5px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  min-width: 220px;
+}
+.apub-prompt-panel {
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 14px 0;
+  background: var(--soft);
+}
+.apub-prompt-panel .apub-setup-instructions {
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.apub-prompt-panel .apub-copy {
+  padding: 8px 12px;
+  font-size: 0.875rem;
+  color: var(--paper);
+  background: var(--ink);
+}
+.apub-setup-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 0.875rem;
+}
+.apub-setup-links a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme='light']) .apub-site {
+    --paper: #181a18;
+    --ink: #f4f4ef;
+    --muted: #c0c2bb;
+    --line: #3c3f39;
+    --soft: #21231f;
+  }
+  html:not([data-theme='light']) .apub-art img {
+    filter: invert(1);
+    mix-blend-mode: screen;
+  }
+  html:not([data-theme='light']) .apub-github img {
+    filter: invert(1);
+  }
+}
+html[data-theme='dark'] .apub-site {
+  --paper: #181a18;
+  --ink: #f4f4ef;
+  --muted: #c0c2bb;
+  --line: #3c3f39;
+  --soft: #21231f;
+}
+html[data-theme='dark'] .apub-art img {
+  filter: invert(1);
+  mix-blend-mode: screen;
+}
+html[data-theme='dark'] .apub-github img {
+  filter: invert(1);
+}
+@media (max-width: 960px) {
+  .apub-desktop-nav {
+    gap: 12px;
+  }
+  .apub-header-actions {
+    gap: 12px;
+  }
+  .apub-btn {
+    padding-inline: 13px;
+  }
+  .apub-hero {
+    grid-template-columns: 1.14fr 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .apub-signin {
+    display: none;
+  }
+  .apub-header-inner {
+    height: 64px;
+  }
+  .apub-desktop-nav {
+    display: none;
+  }
+  .apub-mobile-nav {
+    display: block;
+  }
+  .apub-mobile-nav summary {
+    display: grid;
+    place-items: center;
+    list-style: none;
+    min-width: 35px;
+    min-height: 38px;
+  }
+  .apub-mobile-nav nav {
+    position: absolute;
+    right: 5vw;
+    top: 53px;
+    width: 195px;
+    background: var(--paper);
+    border: 1px solid var(--line);
+    padding: 8px;
+    border-radius: 7px;
+    box-shadow: 0 10px 26px #0001;
+  }
+  .apub-mobile-nav nav a {
+    display: block;
+    padding: 8px;
+  }
+  .apub-hero {
+    gap: 2px;
+  }
+  .apub-hero h1 {
+    font-size: clamp(3rem, 7.2vw, 4.2rem);
+  }
+  .apub-btn,
+  .apub-site button.apub-btn {
+    font-size: 0.84rem;
+  }
+  .apub-faq {
+    grid-template-columns: 1fr;
+  }
+  .apub-footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .apub-footer-grid > .apub-wordmark {
+    grid-column: 1 / -1;
+  }
+  .apub-demo-tabs label {
+    padding: 7px 9px;
+  }
+  .apub-terminal,
+  .apub-inbox {
+    padding: 18px;
+  }
+}
+@media (max-width: 600px) {
+  .apub-wrap {
+    width: calc(100% - 36px);
+  }
+  .apub-hero {
+    grid-template-columns: 1fr;
+    padding: 40px 0 28px;
+    gap: 17px;
+  }
+  .apub-hero h1 {
+    font-size: clamp(2.85rem, 12.5vw, 4.1rem);
+    margin: 16px 0;
+  }
+  .apub-hero-copy > p {
+    max-width: 32rem;
+  }
+  .apub-actions {
+    margin-top: 20px;
+    gap: 8px;
+  }
+  .apub-art {
+    width: min(76%, 355px);
+    justify-self: center;
+  }
+  .apub-demo-section {
+    padding: 32px 0;
+  }
+  .apub-demo-body {
+    grid-template-columns: 1fr;
+  }
+  .apub-demo-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .apub-demo-tabs label {
+    justify-content: flex-start;
+  }
+  .apub-wordmark {
+    font-size: 1.16rem;
+  }
+  .apub-wordmark img {
+    width: 28px;
+    height: 28px;
+  }
+  .apub-footer-grid {
+    gap: 20px;
+  }
+  .apub-code pre {
+    font-size: 0.77rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .apub-site * {
+    transition: none !important;
+  }
+}
+
+@media (max-width: 440px) {
+  .apub-header-inner,
+  .apub-header-actions {
+    gap: 4px;
+  }
+  .apub-hero .apub-actions {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: start;
+  }
+  .apub-hero .apub-btn {
+    padding: 10px 11px;
+    gap: 6px;
+    letter-spacing: -0.025em;
+  }
+  .apub-hero .apub-secondary svg {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .apub-header-inner {
+    width: calc(100% - 16px);
+  }
+  .apub-header .apub-wordmark {
+    gap: 5px;
+    font-size: 1rem;
+  }
+  .apub-header-inner,
+  .apub-header-actions {
+    gap: 2px;
+  }
+  .apub-header-actions .apub-btn {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 350px) {
+  .apub-hero .apub-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+.apub-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.apub-demo-tabs input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.apub-demo-tabs label:has(input:focus-visible) {
+  outline: 3px solid #416fbd;
+  outline-offset: 2px;
+}
+.apub-demo-box .apub-demo-body {
+  display: none;
+}
+.apub-demo-box:has(input[value='coding']:checked) #example-coding,
+.apub-demo-box:has(input[value='research']:checked) #example-research,
+.apub-demo-box:has(input[value='client']:checked) #example-client,
+.apub-demo-box:has(input[value='personal']:checked) #example-personal {
+  display: grid;
+}

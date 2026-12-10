@@ -1,0 +1,146 @@
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
+import { SQSClient, SendMessageBatchCommand } from '@aws-sdk/client-sqs';
+import type { DynamoDBRecord, SQSRecord, SNSEventRecord } from 'aws-lambda';
+import { createStore, type Store } from './store.js';
+import { Delivery, suppressKey, type Job } from './delivery.js';
+import { digest, mark, type Status } from './delivery-receipts.js';
+import { sendPush } from './delivery-push.js';
+
+const ses = new SESv2Client({}),
+  sqs = new SQSClient({});
+let instance: Delivery;
+function runtime() {
+  if (instance) return instance;
+  const store = createStore();
+  return (instance = new Delivery(store, {
+    now: Date.now,
+    simulated: process.env.EMAIL_MODE !== 'live',
+    async enqueue(jobs) {
+      for (let start = 0; start < jobs.length; start += 10) {
+        const entries = jobs
+          .slice(start, start + 10)
+          .map((job, i) => ({ Id: String(i), MessageBody: JSON.stringify(job) }));
+        const response = await sqs.send(
+          new SendMessageBatchCommand({ QueueUrl: process.env.QUEUE_URL, Entries: entries }),
+        );
+        if (response.Failed?.length) throw new Error('Partial queue failure');
+      }
+    },
+    async mail(email, mail, id) {
+      if (!process.env.SES_FROM) throw new Error('SES sender unavailable');
+      const headers = mail.unsubscribe
+        ? [
+            { Name: 'List-Unsubscribe', Value: '<' + mail.unsubscribe + '>' },
+            { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+          ]
+        : [];
+      const sent = await ses.send(
+        new SendEmailCommand({
+          FromEmailAddress: process.env.SES_FROM,
+          Destination: {
+            ToAddresses: [process.env.EMAIL_MODE === 'live' ? email : 'success@simulator.amazonses.com'],
+          },
+          ConfigurationSetName: process.env.SES_CONFIG_SET,
+          EmailTags: [{ Name: 'dispatch', Value: digest(id) }],
+          Content: {
+            Simple: {
+              Subject: { Charset: 'UTF-8', Data: mail.subject },
+              Headers: headers,
+              Body: {
+                Text: { Charset: 'UTF-8', Data: mail.text },
+                Html: mail.html ? { Charset: 'UTF-8', Data: mail.html } : undefined,
+              },
+            },
+          },
+        }),
+      );
+      return {
+        status: process.env.EMAIL_MODE === 'live' ? 'submitted' : 'simulated',
+        messageId: sent.MessageId,
+      };
+    },
+    push: (user, post) => sendPush(store, user, post),
+  }));
+}
+export async function suppressFeedback(
+  store: Store,
+  event: {
+    mail?: { messageId?: string; tags?: Record<string, string[]> };
+    eventType?: string;
+    notificationType?: string;
+    bounce?: { bounceType?: string; bouncedRecipients?: { emailAddress?: string }[] };
+    complaint?: { complainedRecipients?: { emailAddress?: string }[] };
+  },
+) {
+  const type = event.eventType ?? event.notificationType;
+  const dispatch = event.mail?.tags?.dispatch?.[0],
+    messageId = event.mail?.messageId;
+  const correlation = dispatch
+    ? await store.get('mail:' + dispatch, 'meta')
+    : messageId
+      ? await store.get('mail:' + digest(messageId), 'meta')
+      : undefined;
+  const status: Status | undefined =
+    type === 'Complaint'
+      ? 'suppressed'
+      : type === 'Bounce'
+        ? 'bounced'
+        : type === 'Delivery'
+          ? 'delivered'
+          : type === 'Reject' || type === 'Rendering Failure'
+            ? 'failed'
+            : undefined;
+  if (correlation && status && !correlation.simulated)
+    await mark(store, correlation.refs, status, Date.now(), true);
+  const affected =
+    type === 'Complaint'
+      ? event.complaint?.complainedRecipients
+      : type === 'Bounce' && event.bounce?.bounceType === 'Permanent'
+        ? event.bounce?.bouncedRecipients
+        : [];
+  for (const recipient of affected ?? []) {
+    if (recipient.emailAddress)
+      await store.write([
+        {
+          put: {
+            pk: suppressKey(recipient.emailAddress),
+            sk: 'meta',
+            reason: type,
+            created_at: new Date().toISOString(),
+          },
+        },
+      ]);
+  }
+}
+type RecordEvent = { Records?: Array<DynamoDBRecord | SQSRecord | SNSEventRecord>; source?: string };
+export async function handler(event: RecordEvent) {
+  const worker = runtime();
+  if (event.source === 'agentfeed.timer') {
+    await worker.dispatch();
+    return;
+  }
+  const batchItemFailures: { itemIdentifier: string }[] = [];
+  for (const record of event.Records ?? []) {
+    if ('Sns' in record) {
+      await suppressFeedback(worker.store, JSON.parse(record.Sns.Message));
+      continue;
+    }
+    if ('body' in record) {
+      try {
+        await worker.run(JSON.parse(record.body) as Job);
+      } catch {
+        batchItemFailures.push({ itemIdentifier: record.messageId });
+      }
+    } else if (record.eventName === 'INSERT' && record.dynamodb?.Keys?.pk?.S === 'outbox') {
+      try {
+        await worker.io.enqueue([{ kind: 'outbox', id: record.dynamodb.Keys.sk!.S! }]);
+      } catch {
+        batchItemFailures.push({ itemIdentifier: record.dynamodb.SequenceNumber! });
+      }
+    }
+  }
+  // A partial failure response is still a successful Lambda invocation. The
+  // source retains failed items until retry or redrive, and logs contain counts.
+  if (batchItemFailures.length) console.warn('Delivery batch retry', { failed: batchItemFailures.length });
+  return { batchItemFailures };
+}

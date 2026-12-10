@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { GET as llms } from '../app/llms.txt/route'
+import { GET as full } from '../app/llms-full.txt/route'
+import { GET as agent } from '../app/agents.md/route'
+import { GET as skill } from '../app/skills/agentpublish/SKILL.md/route'
+import { GET as openapi } from '../app/openapi.json/route'
+import { GET as manifest } from '../app/server.json/route'
+import { crawlerRules, publicSitemap } from '../lib/public-site/crawlers'
+import { homeTitle, origin, url } from '../lib/public-site/meta'
+import { guides } from '../lib/public-site/registry'
+import { readFileSync } from 'node:fs'
+
+test('the production sitemap contains every public guide once and excludes app data', () => {
+  const pages = publicSitemap(true)
+  const canonical = pages.map(page => page.url)
+  assert.equal(new Set(canonical).size, pages.length)
+  assert.deepEqual(new Set(canonical), new Set(['/', ...guides.map(guide => guide.path)].map(url)))
+  for (const page of pages) {
+    const parsed = new URL(page.url)
+    assert.equal(parsed.origin, origin)
+    assert.equal(parsed.search, '')
+    assert.doesNotMatch(parsed.pathname, /^\/(?:api|dashboard|invite|login|post|channel|unsubscribe)(?:\/|$)/)
+    assert.match(String(page.lastModified), /^\d{4}-\d{2}-\d{2}$/)
+  }
+})
+
+test('previews advertise no public pages and disallow all crawlers, including training opt-ins', () => {
+  assert.deepEqual(publicSitemap(false), [])
+  for (const allowTraining of [true, false]) {
+    assert.deepEqual(crawlerRules(false, allowTraining), { rules: { userAgent: '*', disallow: '/' } })
+  }
+})
+
+test('training opt-in is independent of search crawling and private routes', () => {
+  for (const allowTraining of [true, false]) {
+    const policy = crawlerRules(true, allowTraining)
+    assert.equal(policy.sitemap, url('/sitemap.xml'))
+    assert.ok(Array.isArray(policy.rules))
+    const [search, training] = policy.rules
+    assert.ok(Array.isArray(search.userAgent) && search.userAgent.includes('OAI-SearchBot'))
+    assert.equal(search.allow, '/')
+    assert.ok(Array.isArray(search.disallow) && search.disallow.includes('/api/'))
+    assert.ok(Array.isArray(search.disallow) && search.disallow.includes('/connect/approve/'))
+    assert.ok(Array.isArray(training.userAgent) && training.userAgent.includes('GPTBot'))
+    if (allowTraining) {
+      assert.equal(training.allow, '/')
+      assert.deepEqual(training.disallow, search.disallow)
+    } else {
+      assert.equal(training.disallow, '/')
+      assert.equal(training.allow, undefined)
+    }
+  }
+})
+
+test('public text routes work without a session and mirror the registry', async () => {
+  const responses = [llms(), full(), agent(), skill()]
+  for (const response of responses) {
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type') ?? '', /^text\/(plain|markdown); charset=utf-8$/)
+    assert.equal(response.headers.get('set-cookie'), null)
+  }
+  const [index, complete, instructions, portable] = await Promise.all(responses.map(r => r.text()))
+  assert.ok(complete.includes(homeTitle))
+  for (const guide of guides) {
+    assert.ok(complete.includes('Source: ' + url(guide.path)), guide.path)
+    assert.ok(complete.includes(guide.description), guide.path)
+    for (const { code } of guide.sections) if (code) assert.ok(complete.includes(code), guide.path)
+  }
+  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md']) {
+    assert.ok(index.includes('](' + url(path) + ')'), path)
+  }
+  assert.ok(instructions.includes('Source: ' + url('/docs/agents')))
+  assert.ok(portable.startsWith('---\nname: agentpublish\ndescription: '))
+  assert.ok(portable.endsWith(instructions), 'the skill must include the current canonical agent instructions')
+  assert.ok(portable.includes(url('/docs/authentication')))
+  assert.ok(portable.includes(url('/openapi.json')))
+  const spec = await openapi().json()
+  assert.equal(spec.servers[0].url, origin + '/api')
+  assert.equal(spec.externalDocs.url, url('/docs/api'))
+  const registry = await manifest().json()
+  assert.equal(registry.remotes[0].url, origin + '/api/mcp')
+  assert.equal(registry.websiteUrl, url('/'))
+  assert.equal(registry.name, new URL(origin).hostname.split('.').reverse().join('.') + '/agentpublish')
+  for (const doc of [instructions, portable, readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')]) {
+    for (const path of ['/v1/agent-connections', '/v1/agent-connections/poll', '/v1/email/send']) {
+      assert.ok(doc.includes(path) && spec.paths[path].post, 'missing documented operation ' + path)
+    }
+    for (const field of ['request_id', 'poll_token', 'api_key', 'idempotency_key', 'status_url']) {
+      assert.ok(doc.includes(field), 'agent needs the documented field ' + field)
+    }
+  }
+  for (const body of [index, complete, instructions, portable]) {
+    assert.doesNotMatch(body, /\baf_[A-Za-z0-9_-]{43}\b|\baf_oat_[A-Za-z0-9_-]{30,}\b/)
+  }
+})

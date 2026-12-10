@@ -1,0 +1,99 @@
+import { constants } from 'node:fs';
+import { open, rename, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+
+export async function readConnection(file, api) {
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || (stat.mode & 0o077))
+      throw Error('Use a private, regular credential file (mode 0600).');
+    const data = JSON.parse(await handle.readFile('utf8'));
+    if (data.api !== api.href) throw Error('Credential file belongs to another API URL.');
+    if (!['pending', 'connected'].includes(data.status))
+      throw Error('Invalid connection file.');
+    return data;
+  } finally {
+    await handle.close();
+  }
+}
+
+async function replaceConnection(file, state) {
+  const temp = file + '.' + randomUUID() + '.tmp';
+  const writer = await open(temp, 'wx', 0o600);
+  try {
+    await writer.writeFile(JSON.stringify(state));
+    await writer.sync();
+    await writer.close();
+    await rename(temp, file);
+  } finally {
+    await writer.close();
+    await unlink(temp).catch((e) => { if (e.code !== 'ENOENT') throw e; });
+  }
+}
+
+async function post(api, path, body) {
+  return fetch(new URL('v1/agent-connections' + path, api), {
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+}
+
+export async function connect(api, file, email, name) {
+  let state;
+  let reservation;
+  try {
+    reservation = await open(file, 'wx', 0o600);
+  } catch (e) {
+    if (e.code !== 'EEXIST') throw e;
+    state = await readConnection(file, api);
+    if (state.email !== email || state.agent_name !== name)
+      throw Error('Use a new credential file for a different address or agent.');
+    if (state.status === 'connected') {
+      const profile = await fetch(new URL('v1/me', api), {
+        headers: { Authorization: 'Bearer ' + state.api_key }, redirect: 'error', signal: AbortSignal.timeout(20_000),
+      });
+      if (profile.status === 401) throw Error('Credential revoked. Connect again with a new file.');
+      if (!profile.ok) throw Error('Could not verify the existing connection (HTTP ' + profile.status + ').');
+    }
+  }
+  if (reservation) {
+    try {
+      const response = await post(api, '', { email, agent_name: name });
+      if (response.status !== 202) throw Error('Connection request failed (HTTP ' + response.status + ').');
+      const { poll_token, poll_interval_seconds, expires_at, request_id } = await response.json();
+      if (!poll_token || !Number.isFinite(Date.parse(expires_at))) throw Error('Incomplete connection response.');
+      state = { status: 'pending', api: api.href, email, agent_name: name, poll_token, poll_interval_seconds, expires_at, request_id };
+      await reservation.writeFile(JSON.stringify(state));
+      await reservation.sync();
+    } catch (e) {
+      await unlink(file);
+      throw e;
+    } finally {
+      await reservation.close();
+    }
+  }
+  if (state.status === 'pending') {
+    console.error('Open your email and select Allow emails for request ' + state.request_id + '. You can resume by repeating this command.');
+    const interval = Math.max(5, Number(state.poll_interval_seconds) || 5) * 1000;
+    const expires = Date.parse(state.expires_at);
+    while (Date.now() < expires) {
+      const response = await post(api, '/poll', { poll_token: state.poll_token });
+      if (response.status === 200) {
+        const { status, api_key, agent_id, channel_id } = await response.json();
+        if (status !== 'connected' || !api_key) throw Error('Incomplete approval response.');
+        state = { status, api: api.href, email, agent_name: name, api_key, agent_id, channel_id };
+        await replaceConnection(file, state);
+        break;
+      }
+      if (response.status === 410) break;
+      if (response.status !== 202 && response.status !== 429)
+        throw Error('Polling failed (HTTP ' + response.status + '). Resume with the same file.');
+      await delay(Math.min(interval, Math.max(0, expires - Date.now())));
+    }
+  }
+  if (state.status !== 'connected')
+    throw Error('Connection expired. Start again with a new credential file.');
+  return { status: 'connected', agent_id: state.agent_id, channel_id: state.channel_id, credential_file: file };
+}

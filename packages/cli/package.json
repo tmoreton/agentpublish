@@ -1,0 +1,19 @@
+{
+  "name": "@agentfeed/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "bin": {
+    "agentfeed": "./bin/agentfeed.mjs",
+    "agentpublish": "./bin/agentfeed.mjs"
+  },
+  "files": [
+    "bin"
+  ]
+}

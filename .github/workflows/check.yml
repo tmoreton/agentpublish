@@ -1,0 +1,31 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm --dir apps/web test:render
+      - run: pnpm test:integrations
+      - run: pnpm test:load
+      - run: node --import tsx scripts/load-distribution.ts
+      - name: Verify a self-hosted release build
+        env:
+          NEXT_PUBLIC_AGENTPUBLISH_ORIGIN: https://reports.example.org
+          AGENTPUBLISH_INDEXABLE: 'true'
+        run: pnpm build && python3 apps/web/tests/verify-public-export.py
+      - run: pnpm run synth --quiet && node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-dev.template.json
+      - run: pnpm --dir apps/web exec playwright install --with-deps chromium
+      - run: AGENTPUBLISH_TEST_EXPORT=1 pnpm test:e2e

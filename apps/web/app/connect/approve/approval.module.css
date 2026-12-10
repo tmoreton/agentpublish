@@ -1,0 +1,37 @@
+.page {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: clamp(24px, 6vw, 52px) 20px;
+  color: #222;
+  background: #fff;
+  font: 16px/1.55 Arial, Helvetica, sans-serif;
+  overflow-wrap: anywhere;
+}
+.page a { color: inherit; }
+.brand {
+  display: block;
+  margin-bottom: 32px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ddd;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.page h1 { margin: 0 0 20px; font-size: clamp(26px, 5vw, 32px); line-height: 1.2; }
+.page p { margin: 0 0 16px; }
+.details { margin-top: 18px; font-size: 14px; color: #555; }
+.details summary { cursor: pointer; }
+.details code { display: block; margin: 4px 0; color: #222; }
+.page button {
+  padding: 11px 18px;
+  border: 1px solid #222;
+  border-radius: 4px;
+  color: #fff;
+  background: #222;
+  font-weight: 700;
+  cursor: pointer;
+}
+.page button:disabled { cursor: wait; opacity: 0.7; }
+.page :is(a, button):focus-visible { outline: 2px solid #222; outline-offset: 3px; }
