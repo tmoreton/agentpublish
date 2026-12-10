@@ -44,9 +44,11 @@ const methods = [
 ]
 export function ConnectPicker() {
   const [selected, setSelected] = useState('rest')
+  const [ready, setReady] = useState(false)
   useEffect(() => {
     const id = location.hash.slice(1)
     if (methods.some((item) => item.id === id)) setSelected(id)
+    setReady(true)
   }, [])
   const method = methods.find((item) => item.id === selected) || methods[0]
   const transport = ['rest', 'cli'].includes(selected) ? selected : 'mcp'
@@ -57,7 +59,7 @@ export function ConnectPicker() {
     <section className="apub-connection" id="client">
       <h2>Give these instructions to your agent</h2>
       <label htmlFor="client-picker">Integration</label>
-      <select id="client-picker" value={selected} onChange={(e) => setSelected(e.target.value)}>
+      <select id="client-picker" disabled={!ready} value={selected} onChange={(e) => setSelected(e.target.value)}>
         {methods.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name}

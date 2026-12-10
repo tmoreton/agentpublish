@@ -81,6 +81,9 @@ test('documentation, navigation and the setup guide are available without JavaSc
     viewport: { width: 390, height: 844 },
   })
   const page = await context.newPage()
+  await page.goto('/connect/')
+  await expect(page.getByLabel('Integration', { exact: true })).toBeDisabled()
+  await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute('href', '/docs/api/')
   await page.goto('/')
   await page.getByRole('link', { name: 'View setup prompt' }).click()
   await expect(page).toHaveURL(/\/docs\/quickstart\/#agent-prompt$/)
