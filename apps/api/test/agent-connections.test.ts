@@ -265,6 +265,15 @@ test('the emailed code confirms only its pending connection and creates one owne
   assert.ok(mail.html?.includes(code));
   const verify = () => f.post('/approve-code', { poll_token, code });
   const poll = () => f.post('/poll', { poll_token });
+  const foreign = await f.start('other-code-owner@example.test');
+  await f.deliver(foreign.request_id);
+  const foreignCode = f.messages[1].mail.text.match(/^([0-9]{8})$/m)![1];
+  // Equal numeric codes, if drawn independently, still require the right
+  // request's poll token. Check distinct values whenever the draws differ.
+  if (code !== foreignCode) {
+    assert.equal((await f.post('/approve-code', { poll_token: foreign.poll_token, code })).status, 400);
+    assert.equal((await f.post('/poll', { poll_token: foreign.poll_token })).status, 202);
+  }
   assert.deepEqual(await (await poll()).json(), { status: 'pending' });
   const review = await (await f.post('/review', { verification_token })).json();
   assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','scopes','status'].sort());
@@ -283,6 +292,23 @@ test('the emailed code confirms only its pending connection and creates one owne
   const record = (await f.store.get('agent-connection:' + hash(poll_token), 'meta'))!;
   await f.store.write([update(record, { ttl: Math.floor(Date.now() / 1000) - 1 })]);
   assert.equal((await verify()).status, 410);
+});
+
+test('pending requests created before code approval keep their link-only email and authorization', async (t) => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const { request_id, poll_token } = await f.start('legacy-link@example.test');
+  const row = (await f.store.get('agent-connection:' + hash(poll_token), 'meta'))!;
+  const event = (await f.store.get('outbox', 'connection:' + request_id))!;
+  await f.store.write([
+    update(row, { approval_code_digest: undefined, code_attempts_left: undefined }),
+    update(event, { approval_code: undefined }),
+  ]);
+  const verification_token = await f.deliver(request_id);
+  assert.doesNotMatch(f.messages[0].mail.text, /one-time connection code|^[0-9]{8}$/m);
+  assert.equal((await f.post('/approve-code', { poll_token, code: '12345678' })).status, 400);
+  assert.equal((await f.post('/approve', { verification_token })).status, 200);
+  assert.equal((await f.post('/poll', { poll_token })).status, 200);
 });
 
 test('code attempts are limited across concurrent requests while link approval remains available', async (t) => {
