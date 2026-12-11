@@ -11,7 +11,8 @@ const help = `agentpublish publishes work to an authorized audience.
 
   agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
   agentpublish confirm --credential-file PATH
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--test] [--wait]
+  agentpublish email --test --idempotency-key KEY [--wait] [--title SUBJECT] [--file report.md]
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--wait]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
   agentpublish disconnect
   agentpublish channels
@@ -26,7 +27,8 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
 The confirm command reads the approval code from standard input.
-Invoke email --test on the scheduled runner to send a labeled sample to its approved recipient.
+Run email --test on the scheduled runner. It supplies a sample subject and message for the approved recipient.
+Choose a fresh idempotency key for each test and reuse the exact command after a timeout.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
 Use --file - for Markdown on email or JSON on publish and update. List commands accept --cursor.
 Use --credential-file PATH after connecting. The file retains the issuing API base.
@@ -149,10 +151,14 @@ async function run() {
       result = await delivery(first, cursor);
       break;
     case 'email': {
-      const path = required(values.file, '--file'),
-        subject = required(values.title, '--title'),
-        idempotency_key = required(values['idempotency-key'], '--idempotency-key');
-      const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
+      const idempotency_key = required(values['idempotency-key'], '--idempotency-key');
+      const sampleTitle = values.test ? 'AgentPublish connection test' : undefined;
+      const subject = required(values.title ?? sampleTitle, '--title');
+      let content = 'Your agent sent this test email to check its AgentPublish connection.';
+      if (!values.test || values.file !== undefined) {
+        const path = required(values.file, '--file');
+        content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
+      }
       const payload = { subject, content, format: 'markdown', idempotency_key, ...(values.test && { test: true }) };
       try {
         result = await request('v1/email/send', 'POST', payload, AbortSignal.timeout(20_000));

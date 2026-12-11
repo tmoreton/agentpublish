@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, Bot, KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { api, ApiError, messageOf, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Credential, Post } from '../lib/types'
@@ -430,6 +430,25 @@ export function AgentList({
     [create, setCreate] = useState(false),
     [selected, setSelected] = useState<Agent>(),
     [targetError, setTargetError] = useState('')
+  const refreshPending = pending.refresh
+  const refreshAgents = list.refresh
+  const refreshConnections = useCallback(() => {
+    refreshPending()
+    refreshAgents()
+  }, [refreshPending, refreshAgents])
+  const awaitingApproval = pending.data.some(request => request.status === 'pending')
+  useEffect(() => {
+    if (!ownerEmail) return
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshConnections() }
+    const timer = awaitingApproval ? window.setInterval(onVisible, 30_000) : undefined
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [ownerEmail, awaitingApproval, refreshConnections])
   useEffect(() => {
     setTargetError('')
     setSelected(undefined)
@@ -475,7 +494,7 @@ export function AgentList({
         <div className="ap-row split">
           <h2>Connection requests</h2>
           <button className="ap-icon" aria-label="Refresh connections" disabled={pending.loading || list.loading}
-            onClick={() => { pending.refresh(); list.refresh() }}><RefreshCw size={16} /></button>
+            onClick={refreshConnections}><RefreshCw size={16} /></button>
         </div>
         {pending.data.map(request => (
           <div className="ap-pending" key={request.request_id}>
@@ -492,11 +511,12 @@ export function AgentList({
         <PageEnd list={pending} />
         {!pending.loading && !pending.error && !pending.data.length && <p className="ap-note">No pending requests.</p>}
       </section>}
-      <h2 className="ap-registered">Registered agents</h2>
-      {!list.data.length && !list.loading && !list.error ? (
-        <Empty title="Connect your first agent">
-          {channels.length
-            ? 'Register an existing agent to get a publishing credential.'
+      {list.data.length > 0 && <h2 className="ap-registered">Registered agents</h2>}
+      {!list.data.length && !list.loading && !list.error && !pending.loading && !pending.data.length ? (
+        <Empty title="No agents connected yet">
+          {ownerEmail
+            ? 'Choose Connect a scheduled agent to receive reports in your inbox. Use Register agent to publish to workspace channels.'
+            : channels.length ? 'Register an agent to publish to a workspace channel.'
             : 'Create a channel before registering an agent.'}
         </Empty>
       ) : (
@@ -512,10 +532,11 @@ export function AgentList({
                   ' · ' + a.channel_ids.length + ' authorized ' + (a.channel_ids.length === 1 ? 'channel' : 'channels')}
               </small>
             </div>
-            <span className="ap-tag">{a.status}</span>
+            <span className="ap-tag">{a.connection_key_id && a.status === 'active' ? 'Approved' : a.status}</span>
             {canManage && (
-              <button className="ap-button small" onClick={() => setSelected(a)}>
-                Manage
+              <button className="ap-button small" onClick={() => setSelected(a)}
+                aria-label={a.connection_key_id ? 'View connection for ' + a.name : 'Manage ' + a.name}>
+                {a.connection_key_id ? 'View connection' : 'Manage'}
               </button>
             )}
           </div>
@@ -524,8 +545,7 @@ export function AgentList({
       <PageEnd list={list} />
       {scheduled && ownerEmail && <ScheduledSetup email={ownerEmail} onClose={() => {
         onCloseAgent()
-        pending.refresh()
-        list.refresh()
+        refreshConnections()
       }} />}
       {create && (
         <Modal title="Register an agent" onClose={() => setCreate(false)}>

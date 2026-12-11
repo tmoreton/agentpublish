@@ -55,14 +55,19 @@ export function formatActionEmail(options: {
   const { subject, heading, description, actionLabel, actionUrl, note, approval, confirmationKey } = options;
   const url = emailUrl(actionUrl);
   const action = url ? `<p style="margin:20px 0">${emailLink(actionLabel, url, true)}</p>` : '';
-  const keyLabel = 'For browser approval, open confirmation and paste this confirmation key to review the request.';
-  const keyBlock = confirmationKey ? `<p>${keyLabel}</p><p style="overflow-wrap:anywhere"><code>${escapeEmailHtml(confirmationKey)}</code></p>` : '';
+  const browserHeading = 'Approve in your browser';
+  const keyLabel = 'Copy this confirmation key, then open confirmation and paste it to review the request.';
+  const agentHeading = confirmationKey ? 'Or approve with your agent' : 'Approve with your agent';
+  const headingStyle = 'margin:24px 0 8px;font-size:18px;line-height:1.3';
+  const keyBlock = confirmationKey
+    ? `<h2 style="${headingStyle}">${browserHeading}</h2><p>${keyLabel}</p><p style="word-break:break-all;overflow-wrap:anywhere"><code>${escapeEmailHtml(confirmationKey)}</code></p>` : '';
   const codeBlock = approval
-    ? `<p>${escapeEmailHtml(approval.instruction)}</p><p style="margin:14px 0;font:700 28px/1.3 monospace;letter-spacing:3px">${escapeEmailHtml(approval.code)}</p>` : '';
+    ? `<h2 style="${headingStyle}">${agentHeading}</h2><p>${escapeEmailHtml(approval.instruction)}</p><p style="margin:14px 0;font:700 24px/1.3 monospace;letter-spacing:2px">${escapeEmailHtml(approval.code)}</p>` : '';
   return {
     subject: mailSubject(subject),
-    text: [heading, description, approval?.instruction, approval?.code, url && actionLabel + ': ' + url, confirmationKey && keyLabel, confirmationKey, note].filter(Boolean).join('\n\n'),
-    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${codeBlock}${action}${keyBlock}`, note ? escapeEmailHtml(note) : ''),
+    text: [heading, description, confirmationKey && browserHeading, confirmationKey && keyLabel, confirmationKey,
+      url && actionLabel + ': ' + url, approval && agentHeading, approval?.instruction, approval?.code, note].filter(Boolean).join('\n\n'),
+    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${keyBlock}${action}${codeBlock}`, note ? escapeEmailHtml(note) : ''),
   };
 }
 

@@ -17,6 +17,8 @@ export function CopyButton({
   fallbackHref?: string
 }) {
   const [status, setStatus] = useState('')
+  const [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
@@ -31,7 +33,7 @@ export function CopyButton({
     }
   }
   return (
-    <button type="button" className={className} onClick={copy}>
+    <button type="button" className={className} onClick={copy} disabled={!ready}>
       {status === 'Copied' ? <Check size={15} /> : <Copy size={15} />}
       <span aria-live="polite">{status || label}</span>
     </button>

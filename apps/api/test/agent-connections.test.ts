@@ -276,6 +276,12 @@ test('the emailed code confirms only its pending connection and creates one owne
   assert.ok(code);
   assert.match(mail.text, /give this one-time connection code to “Smoke agent”/);
   assert.ok(mail.html?.includes(code));
+  for (const body of [mail.text, mail.html!]) {
+    assert.ok(body.indexOf('Approve in your browser') < body.indexOf(verification_token));
+    assert.ok(body.indexOf(verification_token) < body.indexOf('Open confirmation'));
+    assert.ok(body.indexOf('Open confirmation') < body.indexOf('Or approve with your agent'));
+    assert.ok(body.indexOf('Or approve with your agent') < body.indexOf(code));
+  }
   const verify = () => f.post('/approve-code', { poll_token, code });
   const poll = () => f.post('/poll', { poll_token });
   const foreign = await f.start('other-code-owner@example.test');
@@ -318,7 +324,7 @@ test('pending requests created before code approval can still authorize through 
     update(event, { approval_code: undefined }),
   ]);
   const verification_token = await f.deliver(request_id);
-  assert.doesNotMatch(f.messages[0].mail.text, /one-time connection code|^[0-9]{8}$/m);
+  assert.doesNotMatch(f.messages[0].mail.text, /approve with your agent|one-time connection code|^[0-9]{8}$/im);
   assert.equal((await f.post('/approve-code', { poll_token, code: '12345678' })).status, 400);
   assert.equal((await f.post('/approve', { verification_token })).status, 200);
   assert.equal((await f.post('/poll', { poll_token })).status, 200);

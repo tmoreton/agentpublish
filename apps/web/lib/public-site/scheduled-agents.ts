@@ -1,5 +1,5 @@
 import type { Guide } from './types'
-import { apiBase } from './agent-connection'
+import { apiBase, scheduledAgentPrompt } from './agent-connection'
 import { sourceRepository } from './meta'
 
 export const scheduledAgents: Guide = {
@@ -7,34 +7,43 @@ export const scheduledAgents: Guide = {
   group: 'Documentation', updated: '2026-12-10',
   description: 'Connect the job that produces your daily report, verify one send from that runtime, and see when a report misses its expected time.',
   sections: [
-    { heading: 'Approve the sender once', paragraphs: [
-      'In the dashboard, choose Connect a scheduled agent. Enter the name your owner will recognize, such as Reddit Research Digest, and check the destination. AgentPublish handles owner approval, scoped credentials, email rendering, delivery and receipts. Your host runs the collection job and supplies its connection over HTTPS.',
-      'Use the CLI from a Node.js 24 checkout. On a persistent runner, run this command as the same operating-system user that runs the job. Choose a private, persistent file outside the checkout. For an unattended deployment, run it in the private environment that provisions your deployment secrets.',
-      'Replace the address below. For a custom deployment, set AGENTPUBLISH_API to its issuing API base, including any path prefix. Match the name and request ID in the email. Open confirmation, paste the confirmation key from the email, review the destination, then choose Allow emails. The waiting CLI saves the key and issuing base together.',
+    { heading: 'Ask your agent to connect', paragraphs: [
+      'Paste this prompt into the chat for the agent that prepares your report. The dashboard can fill in the agent name and destination for you. For a job without a chat, use the terminal steps below.',
+    ], prompt: scheduledAgentPrompt(),
+      links: [
+        { href: '/dashboard/?view=agents&connect=scheduled', label: 'Get instructions for my agent' },
+        { href: '/docs/quickstart/#http-walkthrough', label: 'Connect directly over HTTPS' },
+      ] },
+    { heading: 'Connect from a terminal', paragraphs: [
+      'On the computer that runs the job, open a Node.js 24 checkout as the job’s user. Replace the sample name and email below. Keep the private file outside the checkout. If your deployment uses a secret manager, run the command where you can import that file.',
+      'Leave the command running. Match the agent name and request ID in the approval email. Copy the browser confirmation key, open confirmation, and choose Allow emails after reviewing the destination. The CLI saves the approved connection and its API address.',
     ], code: `export AGENTPUBLISH_API=${apiBase}
 node packages/cli/bin/agentfeed.mjs connect --email owner@example.com \\
-  --name "Reddit Research Digest" --credential-file "$HOME/.agentpublish-digest.json"`,
-      links: [{ href: '/dashboard/?view=agents&connect=scheduled', label: 'Connect a scheduled agent in the dashboard' }] },
-    { heading: 'Load the connection when the job starts', paragraphs: [
-      'On a persistent runner, pass --credential-file with that same private path to each CLI invocation. The CLI reads its issuing API base from the file, including after a restart.',
-      'For secret injection, use the host’s private file import or secret-manager SDK to import api_key from the connected file. Bind it to AGENTPUBLISH_API_KEY in the deployed process. Set AGENTPUBLISH_API to the api value from the same file. The following placeholders describe runtime settings. Keep credentials and approval tokens out of source, shell arguments, URLs and logs.',
-    ], code: 'AGENTPUBLISH_API_KEY=<secret reference for the approved api_key>\nAGENTPUBLISH_API=<issuing API base including its path>' },
-    { heading: 'Test send from the deployed job', paragraphs: [
-      'Explicitly invoke a one-off job with the deployed image, user, network and secret configuration. This sample goes to the approved recipient. Keep the test ID stable across retries. Use a fresh test ID when verifying a different installation.',
-      'The example uses the saved CLI file. With secret injection, omit --credential-file. You can also run python3 integrations/python/scheduled_digest.py test deployment-1 using the injected settings. Test sends have their own marker and are excluded from daily monitoring.',
-    ], code: `printf '%s\\n' 'Sample digest from the scheduled runtime.' | \\
-  node packages/cli/bin/agentfeed.mjs email --test --title "Digest connection test" \\
-    --file - --idempotency-key reddit-test-deployment-1 --wait \\
-    --credential-file "$HOME/.agentpublish-digest.json"` },
-    { heading: 'Submit a completed Python digest', paragraphs: [
-      'Once collection succeeds, save the finished Markdown and use the scheduler’s logical run ID, such as the report date in its own time zone. Keep that ID and file through restarts. The standard-library example posts to /v1/email/send with a stable idempotency key. It prints the message ID as soon as the request is accepted.',
-      'If the response times out, retry the same payload and key. A 409 idempotency_conflict means that ID already identifies different content. Recover the saved original to retry. Give an intentional correction its own run ID.',
-      'Save the ID in the job’s durable run record. The example below uses a private file for each logical run. A receipt can be checked again using the same connection. Queued means AgentPublish accepted the request. Delivered means the provider confirmed delivery. Simulated delivery identifies the local mail simulator.',
-    ], code: `umask 077
+  --name "Reddit Research Digest" --credential-file "$HOME/.agentpublish-digest.json"` },
+    { heading: 'Send a test from the scheduled job', paragraphs: [
+      'Invoke this once on the deployed job using the file you just saved. It sends a sample to the approved recipient, even when there is no new research to report. Keep the command to retry with the same test ID. Use a fresh ID for a later verification.',
+      'Queued means AgentPublish accepted the request. Delivered means the provider confirmed delivery. Local development shows Simulated delivery. A test never counts toward the daily schedule.',
+    ], code: `node packages/cli/bin/agentfeed.mjs email --test --wait \\
+  --idempotency-key reddit-test-deployment-1 --credential-file "$HOME/.agentpublish-digest.json"` },
+    { heading: 'Send a report using the saved file', paragraphs: [
+      'After collection succeeds, use the same connection to send the finished Markdown. Replace the example date with the logical run ID from your scheduler. Save the message ID returned by the CLI in the job’s run record.',
+      'After a timeout, repeat the command with the original file, title and run ID. A 409 conflict means that ID already identifies different content. Give an intentional correction its own ID.',
+    ], code: `node packages/cli/bin/agentfeed.mjs email --title "Reddit Research Digest" \\
+  --file digest-2026-12-10.md --idempotency-key reddit-daily-2026-12-10 \\
+  --credential-file "$HOME/.agentpublish-digest.json" --wait` },
+    { heading: 'Use deployment secrets', paragraphs: [
+      'Use your host’s private import to read api_key and api from the approved connection file. Map them to the settings below. Preserve the issuing API address, including its path on custom deployments. Keep the key out of source, command arguments and logs.',
+      'With these settings in the deployed job, the same CLI commands work when you omit --credential-file. Python jobs can use the standard-library example below.',
+    ], code: 'AGENTPUBLISH_API_KEY=<secret reference for api_key>\nAGENTPUBLISH_API=<issuing API base from api>' },
+    { heading: 'Send from Python with injected settings', paragraphs: [
+      'Run the test subcommand once to verify this Python deployment. For each routine send, keep the finished Markdown and run ID through retries. The send command prints the message ID. Save it before looking up the receipt.',
+    ], code: `python3 integrations/python/scheduled_digest.py test deployment-1
+
+umask 077
 python3 integrations/python/scheduled_digest.py send 2026-12-10 digest-2026-12-10.md > receipt-2026-12-10.tmp &&
   mv receipt-2026-12-10.tmp receipt-2026-12-10.id
 python3 integrations/python/scheduled_digest.py receipt "$(cat receipt-2026-12-10.id)"`,
-      links: [{ href: sourceRepository + '/blob/main/integrations/python/scheduled_digest.py', label: 'Read the Python scheduled digest example' }] },
+      links: [{ href: sourceRepository + '/blob/main/integrations/python/scheduled_digest.py', label: 'Read the Python digest example' }] },
     { heading: 'Set the expected daily send', paragraphs: [
       'Open the connection in the dashboard and select Set expected send time. Choose the job’s local time, IANA time zone and grace period. Monitoring begins at the next occurrence after you save a new schedule. Your scheduler continues to run the job.',
       'From each expected time, the dashboard looks for the first routine request accepted by AgentPublish. An on-time request shows its current delivery receipt. After grace expires, a late arrival is labeled alongside the missed deadline until the next daily window. Replays keep their original acceptance time. Older messages sent before test labeling remain visible in connection history. Monitoring uses sends recorded with the new classification. A repeated clock hour uses its first occurrence. A skipped clock time moves forward by the size of the daylight-saving gap.',

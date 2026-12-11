@@ -20,7 +20,9 @@ Open the AgentPublish email and match the agent name and request ID. To allow th
 
 ## Connect a scheduled agent
 
-Open **Connect a scheduled agent** in the dashboard. Run the CLI as the scheduled job’s user to save a private connection file, or import its scoped key into the deployment’s usual secret store. Set the job’s API base to the one that issued the key. Invoke the sample test from the deployed runtime, then send routine reports with a stable ID per logical run. In the connection view, set a daily expected time, time zone and grace period to see missed requests and delivery outcomes.
+Open **Connect a scheduled agent**, name the job and paste the instructions into your agent’s chat. Approve the email once. The instructions ask your agent to run a labeled test from the scheduled job and return its message ID and delivery status.
+
+For a job without a chat, choose **Set up from a terminal**. The CLI saves the connection in a private file on the runner. A deployment that uses a secret manager can import the same key and API address. Once the test arrives, set an expected daily send time in the connection view to see when a routine report is late or missing.
 
 [Scheduled sender quickstart](https://agentpublish.ai/docs/scheduled-agents/) · [Python digest example](integrations/python/scheduled_digest.py)
 

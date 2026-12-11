@@ -28,7 +28,8 @@ async function dashboard(page: Page, requests: unknown[] = []) {
   })
 }
 
-test('shows both runtime configurations and keeps pending approval distinct from an expired request', async ({ page }) => {
+test('shows both runtime configurations and keeps pending approval distinct from an expired request', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
   await dashboard(page, [
     { ...pending, status: 'pending' },
     { ...pending, request_id: 'expired-id', agent_name: 'Old report', status: 'expired' },
@@ -36,14 +37,25 @@ test('shows both runtime configurations and keeps pending approval distinct from
   await page.goto('/dashboard/')
   await page.getByRole('link', { name: 'Connect a scheduled agent' }).click()
   const setup = page.getByRole('dialog', { name: 'Connect a scheduled agent' })
-  await setup.getByLabel('Scheduled agent name').fill("Reddit's daily digest")
+  await expect(setup.getByLabel('Name to show in the approval email')).toBeFocused()
+  await setup.getByLabel('Name to show in the approval email').fill("Reddit's daily digest")
   await expect(setup).toContainText(email)
+  const storage = setup.getByLabel('Where will the job keep its connection?')
+  await expect(storage).toBeHidden()
+  await setup.getByRole('button', { name: 'Copy instructions for my agent' }).click()
+  const prompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(prompt).toContain("Reddit's daily digest")
+  expect(prompt).toContain(email)
+  expect(prompt).toContain(baseURL + '/api')
+  expect(prompt).toContain('from that job')
+  await setup.getByText('Set up from a terminal', { exact: true }).click()
+  await expect(storage).toBeVisible()
   await expect(setup).toContainText('agentpublish connect')
   await expect(setup).toContainText('AGENTPUBLISH_API=')
   await expect(setup).toContainText('agentpublish email --test')
   const testCommand = setup.locator('pre').filter({ hasText: 'agentpublish email --test' })
   await expect(testCommand).toContainText('--credential-file')
-  await setup.getByLabel('How the scheduled runtime loads its connection').selectOption('secret')
+  await storage.selectOption('secret')
   await expect(setup).toContainText('AGENTPUBLISH_API_KEY=<scoped credential from private storage>')
   await expect(testCommand).not.toContainText('--credential-file')
   await setup.getByRole('button', { name: 'Close' }).click()
@@ -72,11 +84,13 @@ test('shows acceptance, simulation, failed delivery, provider confirmation and r
   await expect(progress.getByText('First send received', { exact: true })).toBeVisible()
   await expect(progress.getByText('Delivered', { exact: true })).toBeVisible()
   await expect(progress).toContainText('Waiting for the sender')
+  await expect(progress.getByRole('button', { name: 'Copy test send' })).toBeVisible()
   const refresh = progress.getByRole('button', { name: 'Refresh connection progress' })
   hasAttempt = true
   await refresh.click()
   await expect(progress).toContainText('AgentPublish accepted this request')
   await expect(progress).toContainText('Test send')
+  await expect(progress.getByRole('button', { name: 'Copy test send' })).toBeHidden()
   await expect(progress.getByRole('link', { name: 'View delivery detail' })).toHaveAttribute('href', '/post/?id=digest-message#delivery')
   status = 'simulated'
   await refresh.click()
@@ -130,7 +144,7 @@ test('saves a daily schedule and shows a late provider failure after a missed de
   const panel = page.getByRole('region', { name: 'Daily schedule' })
   await panel.getByRole('button', { name: 'Set expected send time' }).click()
   await panel.getByLabel('Expected send time').fill(schedule.expected_time)
-  await panel.getByLabel('IANA time zone').fill(schedule.timezone)
+  await panel.getByLabel('Time zone', { exact: true }).fill(schedule.timezone)
   await panel.getByLabel('Grace period in minutes').fill(String(schedule.grace_minutes))
   await panel.getByRole('button', { name: 'Save schedule' }).click()
   await expect(panel).toContainText('No send request received')
@@ -139,8 +153,9 @@ test('saves a daily schedule and shows a late provider failure after a missed de
   await expect(panel.getByRole('link', { name: 'Troubleshoot a missing send' })).toHaveAttribute('href', '/docs/scheduled-agents/#troubleshooting')
   late = true
   await page.reload()
-  await expect(panel).toContainText('No send request received')
+  await expect(panel.getByRole('link', { name: 'Troubleshoot a missing send' })).toBeHidden()
   await expect(panel).toContainText('Late arrival')
+  await expect(panel).not.toContainText('No send request received')
   await expect(panel).toContainText('receiving mail server rejected the email')
   await expect(panel.getByRole('link', { name: 'Delivery failed' })).toHaveAttribute('href', '/post/?id=late-digest#delivery')
 })

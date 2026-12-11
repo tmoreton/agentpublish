@@ -34,6 +34,8 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
       email = JSON.parse(body);
       return reply(202, { status: 'queued', post_id: 'post' });
     }
+    if (req.url === '/api/v1/posts/post/delivery-status' && req.headers.authorization === 'Bearer ' + key)
+      return reply(200, { message_id: 'post', status: 'simulated', provider_confirmation: false });
     reply(404, {});
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -42,6 +44,7 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   const binary = fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url));
   const cli = (args, api) => promisify(execFile)(process.execPath, [binary, ...args, '--credential-file', file], {
     env: api ? { AGENTPUBLISH_API: api } : {},
+    timeout: 10_000,
   });
   const setup = ['connect', '--email', 'owner@example.test', '--name', 'Reporting agent'];
   await assert.rejects(cli(setup, base), /Resume with the same file/);
@@ -58,7 +61,22 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   await cli(['email', '--file', report, '--title', 'Status', '--idempotency-key', 'test-report']);
   assert.deepEqual(email, { content: '## Results\n\nAll checks passed.', subject: 'Status', format: 'markdown', idempotency_key: 'test-report' });
   await cli(['email', '--file', report, '--title', 'Test send', '--idempotency-key', 'explicit-test', '--test']);
-  assert.equal(email.test, true);
+  assert.deepEqual(email, { content: '## Results\n\nAll checks passed.', subject: 'Test send', format: 'markdown', idempotency_key: 'explicit-test', test: true });
+  const verify = ['email', '--test', '--idempotency-key', 'verification-1', '--wait'];
+  // execFile keeps stdin open. A built-in sample must finish without reading it.
+  const receipt = JSON.parse((await cli(verify)).stdout);
+  assert.equal(receipt.status, 'simulated');
+  assert.equal(receipt.message_id, 'post');
+  const sample = email;
+  assert.match(sample.subject, /test/i);
+  assert.match(sample.content, /test email/i);
+  assert.equal(sample.idempotency_key, 'verification-1');
+  assert.equal(sample.test, true);
+  await cli(verify);
+  assert.deepEqual(email, sample);
+  await assert.rejects(cli(['email', '--test']), /Missing --idempotency-key/);
+  await assert.rejects(cli(['email', '--idempotency-key', 'daily', '--file', report]), /Missing --title/);
+  await assert.rejects(cli(['email', '--idempotency-key', 'daily', '--title', 'Daily report']), /Missing --file/);
   await promisify(execFile)(process.execPath, [binary, 'email', '--file', report, '--title', 'Legacy runner', '--idempotency-key', 'legacy'], {
     env: { AGENTFEED_API: base, AGENTFEED_API_KEY: key },
   });

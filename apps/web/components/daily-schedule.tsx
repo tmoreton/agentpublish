@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { api, messageOf, postUrl } from '../lib/api'
 import { deliveryState } from '../lib/delivery-state'
 import { Field, Notice, useAction } from './ui'
@@ -17,6 +17,7 @@ type Report = {
 }
 
 export function DailySchedule({ workspace, agentId }: { workspace: string; agentId: string }) {
+  const zoneList = useId()
   const path = '/v1/agents/' + encodeURIComponent(agentId) + '/daily-schedule'
   const [report, setReport] = useState<Report>()
   const [editing, setEditing] = useState(false)
@@ -69,14 +70,14 @@ export function DailySchedule({ workspace, agentId }: { workspace: string; agent
     {schedule && report && <>
       <p>Expected daily at {schedule.expected_time} in {schedule.timezone}, with {schedule.grace_minutes} minutes of grace.</p>
       {report.expected_at && <p>Expected send · {stamp(report.expected_at)}</p>}
-      {(report.state === 'missed' || report.state === 'late') && <p>
+      {report.state === 'missed' && <p>
         <strong>No send request received</strong> by {stamp(report.deadline)}.{' '}
         <a href="/docs/scheduled-agents/#troubleshooting">Troubleshoot a missing send</a>
       </p>}
       {report.state === 'waiting' && <p>Waiting for a send request. Grace period ends {stamp(report.deadline)}.</p>}
       {report.state === 'upcoming' && <p>Monitoring starts at the next expected send.</p>}
       {receipt && observed && <p>
-        {report.state === 'late' && <strong>Late arrival · </strong>}
+        {report.state === 'late' && <><strong>Late arrival</strong> · Received {stamp(receipt.accepted_at)} after the {stamp(report.deadline)} deadline.<br /></>}
         <a href={postUrl(receipt.message_id) + '#delivery'}>{observed.label}</a> · {observed.description}
       </p>}
       <p>Last accepted send · {report.last_accepted
@@ -96,7 +97,11 @@ export function DailySchedule({ workspace, agentId }: { workspace: string; agent
       })
     }}>
       <Field label="Expected send time"><input required type="time" value={time} onChange={e => setTime(e.target.value)} /></Field>
-      <Field label="IANA time zone"><input required placeholder="America/New_York" value={zone} onChange={e => setZone(e.target.value)} /></Field>
+      <Field label="Time zone"><input required list={zoneList} placeholder="America/New_York" value={zone} onChange={e => setZone(e.target.value)} /></Field>
+      <datalist id={zoneList}>
+        <option value="UTC" />
+        {Intl.supportedValuesOf?.('timeZone').map(id => <option key={id} value={id} />)}
+      </datalist>
       <Field label="Grace period in minutes"><input required type="number" min={0} max={1439} value={grace} onChange={e => setGrace(e.target.value)} /></Field>
       <p className="ap-note">AgentPublish checks for routine requests starting at the expected time. Your runtime runs the job.</p>
       <div className="ap-row">

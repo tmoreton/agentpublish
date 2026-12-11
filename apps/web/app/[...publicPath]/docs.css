@@ -211,6 +211,7 @@
 }
 @media (scripting: none) {
   .docs-agent-prompt .apub-copy,
+  .docs-prompt .apub-copy,
   .apub-prompt-panel .apub-copy,
   .apub-code .apub-copy {
     display: none;

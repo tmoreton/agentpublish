@@ -835,3 +835,5 @@
 .ap .ap-registered { margin: 24px 0 8px; }
 .ap .ap-setup-options > summary { cursor: pointer; }
 .ap .ap-setup-options[open] > summary { margin-bottom: 14px; }
+
+.ap .ap-setup-prompt { overflow-wrap: anywhere; }

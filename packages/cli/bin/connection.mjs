@@ -106,7 +106,7 @@ export async function connect(configuredApi, file, email, name, wait = true) {
     }
   }
   if (state.status === 'pending' && wait)
-    console.error('Check the connection email for request ' + state.request_id + '. Use the approval link or enter its code with the confirm command.');
+    console.error('Check the connection email for request ' + state.request_id + '. Copy its confirmation key and open confirmation. Leave this command running to save the approved connection.');
   return finishConnection(api, file, state, wait);
 }
 

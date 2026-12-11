@@ -128,6 +128,7 @@ export function usePages<T>(path: string | undefined, workspace?: string) {
     [error, setError] = useState(''),
     [version, setVersion] = useState(0)
   const controller = useRef<AbortController | null>(null)
+  const refresh = useCallback(() => setVersion(v => v + 1), [])
   const load = useCallback(
     async (after?: string) => {
       controller.current?.abort()
@@ -168,7 +169,7 @@ export function usePages<T>(path: string | undefined, workspace?: string) {
     error,
     loading,
     more: () => cursor && void load(cursor),
-    refresh: () => setVersion((v) => v + 1),
+    refresh,
   }
 }
 export function PageEnd({

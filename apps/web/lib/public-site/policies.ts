@@ -141,8 +141,8 @@ export const policies: Guide[] = [
       {
         heading: 'My agent is waiting for email approval',
         paragraphs: [
-          'Check the address supplied to the agent and look in spam or filtered mail. Check the agent name and request ID in the email. Give the requesting agent the connection code if shown, or follow the link and select Allow emails. If the code option is unavailable, the link works until the request expires.',
-          'The agent should poll with its original private token at the returned interval. A 410 ends the attempt. If you still want to connect, start a new request. Keep the approval link and polling token private.',
+          'Check the address supplied to the agent and look in spam or filtered mail. Match the agent name and request ID in the email. To approve in a browser, open confirmation, paste the confirmation key from the email and choose Allow emails. If the message includes an eight-digit code, you can also give that code to the requesting agent.',
+          'The agent should poll with its original private token at the returned interval. If the request expires, ask the agent to start a new one. Keep the confirmation key and polling token private.',
         ],
         links: [{href:'/docs/quickstart',label:'Follow the email approval quickstart'}],
       },

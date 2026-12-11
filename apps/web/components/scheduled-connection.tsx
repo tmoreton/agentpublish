@@ -1,7 +1,8 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api, messageOf, postUrl, timeLabel } from '../lib/api'
+import { scheduledAgentPrompt } from '../lib/public-site/agent-connection'
 import { deliveryState } from '../lib/delivery-state'
 import { CopyButton, Field, Modal, Notice } from './ui'
 
@@ -16,18 +17,15 @@ const configuration = 'AGENTPUBLISH_API_KEY=<scoped credential from private stor
 
 function RuntimeTest({ file }: { file?: string }) {
   const [testId] = useState(() => 'digest-test-' + crypto.randomUUID())
-  const command = [
-    'printf \'%s\\n\' \'Sample digest: two research items.\' |',
-    '  agentpublish email --test --title "Digest connection test" --file - \\',
-    '    --idempotency-key ' + testId + ' --wait' + (file ? ' --credential-file ' + file : ''),
-  ].join('\n')
+  const command = 'agentpublish email --test --idempotency-key ' + testId + ' --wait' +
+    (file ? ' --credential-file ' + file : '')
   return (
     <section className="ap-stack ap-setup-step">
-      <h3>Test send from the scheduled runtime</h3>
-      <p>Run this once as the deployed job, with its usual user and configuration. The sample goes to the approved inbox. Save the message ID printed by the CLI.</p>
+      <h3>Send a test from the scheduled job</h3>
+      <p>Run this command as the deployed job, with its usual settings. It emails a sample to the approved inbox and prints the receipt.</p>
       <pre>{command}</pre>
       <CopyButton value={command} label="Copy test send" />
-      <p className="ap-note">This example has a fresh test ID. Save the exact command to retry after a timeout. Use a new test ID for each deployment you verify. Test sends are excluded from schedule monitoring.</p>
+      <p className="ap-note">Keep this command for retries. The test does not count toward the daily schedule.</p>
     </section>
   )
 }
@@ -44,26 +42,26 @@ function StorageOptions({ request }: { request?: { name: string; email: string }
   ].join('\n')
   return (
     <>
-      <Field label="How the scheduled runtime loads its connection">
+      <Field label="Where will the job keep its connection?">
         <select value={storage} onChange={event => setStorage(event.target.value as typeof storage)}>
-          <option value="file">Private file on a persistent runner</option>
-          <option value="secret">Deployment secret injection</option>
+          <option value="file">Private file on the computer that runs the job</option>
+          <option value="secret">Deployment secret manager</option>
         </select>
       </Field>
-      <p className="ap-note">Use the installed <code>agentpublish</code> CLI, or replace it in these commands with <code>node packages/cli/bin/agentfeed.mjs</code> from the AgentPublish checkout with Node.js 24.</p>
+      <p className="ap-note">From a Node.js 24 checkout, use <code>node packages/cli/bin/agentfeed.mjs</code> in place of <code>agentpublish</code>.</p>
       {connectCommand && (
         <section className="ap-stack ap-setup-step">
           <h3>Request approval</h3>
           <p>{saved
-            ? 'On the persistent runner, run the CLI as the same user that runs the scheduled job.'
-            : 'Run the CLI in a private provisioning environment that can import secrets into your deployment.'} Keep this command and file path to resume the same request. Leave the CLI running while you approve the matching email.</p>
+            ? 'Run this on the job’s computer as the user that runs it.'
+            : 'Run this where you can import a private file into your deployment’s secret manager.'} Leave the command running. Open the approval email and match the agent name and request ID.</p>
           <pre>{connectCommand}</pre>
           <CopyButton value={connectCommand} label="Copy connection command" />
         </section>
       )}
       {saved
-        ? <p className="ap-note">The CLI saves the approved key and its issuing API in a private file. {request
-          ? 'Use the path above when the job restarts.'
+        ? <p className="ap-note">The CLI saves the approved connection in this file. {request
+          ? 'Keep its path for future runs.'
           : <>Set <code>CONNECTION_FILE</code> to the saved path from the CLI before running the test.</>}</p>
         : <><p>Use your deployment’s private secret import to read <code>api_key</code> and <code>api</code> from the saved connection. Map them to these variables in the scheduled job.</p>
             <pre>{configuration}</pre>
@@ -76,16 +74,30 @@ function StorageOptions({ request }: { request?: { name: string; email: string }
 
 export function ScheduledSetup({ email, onClose }: { email: string; onClose: () => void }) {
   const [name, setName] = useState('')
+  const nameInput = useRef<HTMLInputElement>(null)
+  useEffect(() => { nameInput.current?.focus() }, [])
   const validName = name.trim().length > 0 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name)
+  const sender = { name: name.trim(), email }
+  const prompt = validName && scheduledAgentPrompt(location.origin, senderApiBase(), sender)
   return (
     <Modal title="Connect a scheduled agent" onClose={onClose}>
       <div className="ap-stack">
-        <p>Give the sender a name you’ll recognize in the approval email.</p>
-        <Field label="Scheduled agent name">
-          <input autoComplete="off" maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="Reddit Research Digest" />
+        <Field label="Name to show in the approval email">
+          <input ref={nameInput} autoComplete="off" maxLength={100} value={name} onChange={event => setName(event.target.value)} placeholder="Reddit Research Digest" />
         </Field>
         <p>Destination · <strong><bdi>{email}</bdi></strong></p>
-        {validName && <StorageOptions request={{ name: name.trim(), email }} />}
+        {!validName && <p>{name.trim() ? 'Use a single line of visible text for the agent name.' : 'Enter your agent’s name to get its setup instructions.'}</p>}
+        {prompt && <>
+          <section className="ap-stack ap-setup-step">
+            <h3>Paste this into your agent’s chat</h3>
+            <p className="ap-setup-prompt">{prompt}</p>
+            <CopyButton value={prompt} label="Copy instructions for my agent" />
+          </section>
+          <details className="ap-setup-options">
+            <summary>Set up from a terminal</summary>
+            <div className="ap-stack"><StorageOptions request={sender} /></div>
+          </details>
+        </>}
       </div>
     </Modal>
   )
@@ -151,7 +163,7 @@ export function ConnectionProgress({ workspace, agentId, version }: {
           <strong>{result.credential_status === 'expired' ? 'Credential expired' : 'Credential revoked'}</strong>
           <p>Start a new connection on the sender with a fresh private file, approve the email, and update the job’s saved connection.</p>
           <a href={scheduledSetupUrl}>Reconnect the scheduled agent</a>
-        </div> : !attempt && <p>Next, finish setup on the sender and run a test send with the job’s deployed configuration.</p>}
+        </div> : null}
         {attempt && outcome && <div className="ap-attempt">
           <h3>Last attempt</h3>
           <p>{timeLabel(attempt.accepted_at)} · {attempt.test == null ? 'Send received' : attempt.test ? 'Test send' : 'Routine send'}</p>
@@ -160,8 +172,8 @@ export function ConnectionProgress({ workspace, agentId, version }: {
           <p>Message ID · <code>{attempt.message_id}</code></p>
           <a href={postUrl(attempt.message_id) + '#delivery'}>View delivery detail</a>
         </div>}
-        {result.credential_status === 'active' && <details className="ap-setup-options">
-          <summary>Runtime setup and test send</summary>
+        {result.credential_status === 'active' && <details className="ap-setup-options" open={!attempt}>
+          <summary>{attempt ? 'Set up or test the sender again' : 'Send your first test email'}</summary>
           <div className="ap-stack"><StorageOptions /></div>
         </details>}
       </>}

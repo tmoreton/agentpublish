@@ -174,7 +174,7 @@ export class Delivery {
       heading: 'Allow emails from this agent?',
       description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered.',
       approval: agent && event.approval_code ? {
-        instruction: 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it. You can also review the request in your browser.',
+        instruction: 'To approve from the conversation where you requested setup, give this one-time connection code to ' + agent + '. If you started setup in a terminal, enter it at the CLI’s confirm prompt.',
         code: event.approval_code,
       } : undefined,
       actionLabel: 'Open confirmation', actionUrl,

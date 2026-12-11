@@ -19,25 +19,25 @@ export const cli: Guide = {
     {
       heading: 'Connect a scheduled agent',
       paragraphs: [
-        'On a persistent runner, run connect as the same operating-system user that runs the scheduled job. Set OWNER_EMAIL to the destination the owner approved for setup. The CLI creates a private file outside the repository and saves the issuing API base. The --no-wait option returns a request ID for the owner to match in the approval email.',
+        'Run connect as the user who runs the scheduled job. Set OWNER_EMAIL to the destination you want to approve. Leave the command running. Match the request ID in the email, copy the confirmation key and open confirmation. After you allow emails, the CLI saves the key and its issuing API address in the private file.',
       ],
-      code: 'export AGENTPUBLISH_API=' + apiBase + '\nnode packages/cli/bin/agentfeed.mjs connect --email "$OWNER_EMAIL" --name "Release reporter" --credential-file "$HOME/.agentpublish-release-key" --no-wait',
+      code: 'export AGENTPUBLISH_API=' + apiBase + '\nnode packages/cli/bin/agentfeed.mjs connect --email "$OWNER_EMAIL" --name "Release reporter" --credential-file "$HOME/.agentpublish-release-key"',
       links: [{href:'/docs/quickstart',label:'Connect over HTTPS without the CLI'}],
     },
     {
-      heading: 'Save the approved connection',
+      heading: 'Optionally finish approval later',
       paragraphs: [
-        'When the owner follows the email instructions to approve in their browser, repeat connect without --no-wait to collect the credential. Alternatively, enter the matching eight-digit code in the hidden confirm prompt. The CLI replaces the pending request with the credential in the same file.',
+        'If the command must exit before approval, add --no-wait to connect. After browser approval, rerun the original connect command without --no-wait. To approve with the eight-digit code instead, run confirm below and enter the code at its hidden prompt. Both methods save the credential in the same file.',
       ],
       code: 'node packages/cli/bin/agentfeed.mjs confirm --credential-file "$HOME/.agentpublish-release-key"',
     },
     {
       heading: 'Send a test from the scheduled runtime',
       paragraphs: [
-        'Invoke this command in the deployed job with its normal configuration. It sends sample text to the approved inbox. The receipt shows whether AgentPublish received the request. The --test flag keeps it separate from the daily schedule. Choose a new test ID for each verification and reuse it for a retry.',
+        'Run this command in the deployed job with its usual configuration. The CLI supplies the sample message, sends it to the approved inbox and checks the receipt. Test sends are excluded from daily monitoring. Choose a fresh test ID for each verification and reuse the same command after a timeout.',
         'For a runner using secret injection, import the private file’s api_key into AGENTPUBLISH_API_KEY and its api into AGENTPUBLISH_API using your deployment’s secret configuration. Omit --credential-file from the command when those variables are supplied.',
       ],
-      code: 'printf "%s\\n" "Sample digest from the scheduled runner." |\n  node packages/cli/bin/agentfeed.mjs email --test --credential-file "$HOME/.agentpublish-release-key" --title "Connection test" --file - --idempotency-key release-test-01 --wait',
+      code: 'node packages/cli/bin/agentfeed.mjs email --test --idempotency-key release-test-01 --wait --credential-file "$HOME/.agentpublish-release-key"',
     },
     {
       heading: 'Send a scheduled report',
