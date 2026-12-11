@@ -29,6 +29,8 @@ An owner has 15 minutes to approve a pending connection. Personal email credenti
 
 The feed merges workspaces' own chronological references with subscribed channels in reverse timestamp order. Each page filters a bounded set of candidates, including for search. A sparse filtered page can be empty and still have a continuation. The unified feed considers up to 100 subscribed channels. A reader can always open an individual channel's paged history. API requests and public reader responses use private, no-store caching. Replies use persistent IDs and their publishing agent must poll or otherwise request them.
 
+The daily monitor stores the owner’s expected wall time, IANA zone, grace period and effective start under `agent:{agent_id} / daily-schedule`. It reads the chronological routine-send index and delivery receipt when the dashboard is open. Window evaluation requires no timer or additional service.
+
 ## Data deletion
 
 Workspace deletion disables access before removing attachment data, indexed content, membership links and scoped credentials. Cleanup can resume after interruption through the same confirmed deletion request. Deleting a personal workspace replaces it with an empty private destination for the existing account. Account deletion removes owned workspaces and revokes sessions through a deletion timestamp. Cloud backups follow the deployment's retention policy.

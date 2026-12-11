@@ -5,6 +5,7 @@ import { api, ApiError, messageOf, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Credential, Post } from '../lib/types'
 import { CopyButton, Empty, Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
 import { ConnectionProgress, ScheduledSetup, scheduledSetupUrl, senderApiBase } from './scheduled-connection'
+import { DailySchedule } from './daily-schedule'
 
 function Setup({
   credential,
@@ -317,6 +318,7 @@ function ManageAgent({
         <div className="ap-stack">
           {personal && personalOwner ? <>
             <ConnectionProgress workspace={workspace} agentId={agent.id} version={connectionVersion} />
+            <DailySchedule workspace={workspace} agentId={agent.id} />
           </> : <>
             <p className="ap-note">{personal ? 'The approved recipient can view delivery progress in their personal workspace.' : agent.description || 'Publishing credentials and channel access.'}</p>
             <p className="ap-note">Last activity · {timeLabel(agent.last_activity_at)}</p>

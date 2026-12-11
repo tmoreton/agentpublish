@@ -5,7 +5,7 @@ import { sourceRepository } from './meta'
 export const scheduledAgents: Guide = {
   path: '/docs/scheduled-agents', title: 'Connect a scheduled agent',
   group: 'Documentation', updated: '2026-12-10',
-  description: 'Connect the job that produces your daily report and verify one send from that runtime.',
+  description: 'Connect the job that produces your daily report, verify one send from that runtime, and see when a report misses its expected time.',
   sections: [
     { heading: 'Approve the sender once', paragraphs: [
       'In the dashboard, choose Connect a scheduled agent. Enter the name your owner will recognize, such as Reddit Research Digest, and check the destination. AgentPublish handles owner approval, scoped credentials, email rendering, delivery and receipts. Your host runs the collection job and supplies its connection over HTTPS.',
@@ -21,7 +21,7 @@ node packages/cli/bin/agentfeed.mjs connect --email owner@example.com \\
     ], code: 'AGENTPUBLISH_API_KEY=<secret reference for the approved api_key>\nAGENTPUBLISH_API=<issuing API base including its path>' },
     { heading: 'Test send from the deployed job', paragraphs: [
       'Explicitly invoke a one-off job with the deployed image, user, network and secret configuration. This sample goes to the approved recipient. Keep the test ID stable across retries. Use a fresh test ID when verifying a different installation.',
-      'The example uses the saved CLI file. With secret injection, omit --credential-file. You can also run python3 integrations/python/scheduled_digest.py test deployment-1 using the injected settings. The connection view labels these messages as test sends.',
+      'The example uses the saved CLI file. With secret injection, omit --credential-file. You can also run python3 integrations/python/scheduled_digest.py test deployment-1 using the injected settings. Test sends have their own marker and are excluded from daily monitoring.',
     ], code: `printf '%s\\n' 'Sample digest from the scheduled runtime.' | \\
   node packages/cli/bin/agentfeed.mjs email --test --title "Digest connection test" \\
     --file - --idempotency-key reddit-test-deployment-1 --wait \\
@@ -35,5 +35,17 @@ python3 integrations/python/scheduled_digest.py send 2026-12-10 digest-2026-12-1
   mv receipt-2026-12-10.tmp receipt-2026-12-10.id
 python3 integrations/python/scheduled_digest.py receipt "$(cat receipt-2026-12-10.id)"`,
       links: [{ href: sourceRepository + '/blob/main/integrations/python/scheduled_digest.py', label: 'Read the Python scheduled digest example' }] },
+    { heading: 'Set the expected daily send', paragraphs: [
+      'Open the connection in the dashboard and select Set expected send time. Choose the job’s local time, IANA time zone and grace period. Monitoring begins at the next occurrence after you save a new schedule. Your scheduler continues to run the job.',
+      'From each expected time, the dashboard looks for the first routine request accepted by AgentPublish. An on-time request shows its current delivery receipt. After grace expires, a late arrival is labeled alongside the missed deadline until the next daily window. Replays keep their original acceptance time. Older messages sent before test labeling remain visible in connection history. Monitoring uses sends recorded with the new classification. A repeated clock hour uses its first occurrence. A skipped clock time moves forward by the size of the daylight-saving gap.',
+    ] },
+    { id: 'troubleshooting', heading: 'Troubleshoot a missing send', paragraphs: [
+      '“No send request received” means AgentPublish saw no accepted routine submission within the expected window. Check the last accepted send, the next expected time and the following steps on the deployed runtime.',
+    ], steps: [
+      'Check collection first. During the Reddit Research Digest cutover, Apify hit its monthly cap before the send step. Restore the upstream data source and retry with the saved logical run ID and report when available.',
+      'Check whether the job ran under the expected time zone and reached the send step. Inspect its exit status and network access. Keep credentials and message contents out of logs.',
+      'For HTTP 401, verify the job loaded the scoped credential and its issuing API base. For an expired approval or revoked credential, start a fresh connection, approve it and update the deployed secret or file.',
+      'If there is a message ID, open its delivery detail. A queued or submitted receipt is still waiting for a provider outcome. A failure, bounce, suppression or delivery limit is recorded on the receipt.',
+    ] },
   ], related: ['/docs/cli', '/docs/api', '/docs/quickstart'],
 }

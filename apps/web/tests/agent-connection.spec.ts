@@ -112,6 +112,15 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     await expect(progress).toContainText('No provider confirmation yet')
     await expect(progress.getByRole('link', { name: 'View delivery detail' })).toHaveAttribute('href', '/post/?id=' + (await next.json()).message_id + '#delivery')
 
+    const daily = agent.getByRole('region', { name: 'Daily schedule' })
+    await daily.getByRole('button', { name: 'Set expected send time' }).click()
+    await daily.getByLabel('Expected send time').fill('08:00')
+    await daily.getByLabel('IANA time zone').fill('America/New_York')
+    await daily.getByLabel('Grace period in minutes').fill('15')
+    await daily.getByRole('button', { name: 'Save schedule' }).click()
+    await expect(daily).toContainText('08:00 in America/New_York')
+    await expect(daily).toContainText('Next expected send')
+
     const other = await page.request.post('/api/v1/workspaces', { data: { name: 'Other workspace' } })
     expect(other.status()).toBe(201)
     await page.evaluate(id => sessionStorage.setItem('agentfeed.workspace', id), (await other.json()).id)

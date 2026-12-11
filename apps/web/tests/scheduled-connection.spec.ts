@@ -101,3 +101,46 @@ test('shows acceptance, simulation, failed delivery, provider confirmation and r
   await expect(progress).toContainText('Credential revoked')
   await expect(progress.getByRole('link', { name: 'Reconnect the scheduled agent' })).toBeVisible()
 })
+
+test('saves a daily schedule and shows a late provider failure after a missed deadline', async ({ page }) => {
+  await dashboard(page)
+  const path = '**/agents/digest-agent/daily-schedule'
+  const schedule = { expected_time: '08:30', timezone: 'America/New_York', grace_minutes: 15 }
+  let saved = false
+  let late = false
+  await page.route('**/agents/digest-agent/connection-status', route => route.fulfill({ json: {
+    approved_at: created, destination: email, first_send_received_at: null,
+    delivered_at: null, last_attempt: null, credential_status: 'active',
+  } }))
+  await page.route(path, async route => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON()).toEqual(schedule)
+      saved = true
+      await route.fulfill({ json: { schedule } })
+      return
+    }
+    const attempt = { message_id: 'late-digest', accepted_at: '2026-11-01T14:05:00Z' }
+    await route.fulfill({ json: saved ? {
+      schedule, expected_at: '2026-11-01T13:30:00Z', next_expected_at: '2026-11-02T13:30:00Z',
+      deadline: '2026-11-01T13:45:00Z', state: late ? 'late' : 'missed',
+      last_accepted: late ? attempt : null, receipt: late ? { ...attempt, status: 'bounced' } : null,
+    } : { schedule: null } })
+  })
+  await page.goto('/dashboard/?view=agents&agent=digest-agent')
+  const panel = page.getByRole('region', { name: 'Daily schedule' })
+  await panel.getByRole('button', { name: 'Set expected send time' }).click()
+  await panel.getByLabel('Expected send time').fill(schedule.expected_time)
+  await panel.getByLabel('IANA time zone').fill(schedule.timezone)
+  await panel.getByLabel('Grace period in minutes').fill(String(schedule.grace_minutes))
+  await panel.getByRole('button', { name: 'Save schedule' }).click()
+  await expect(panel).toContainText('No send request received')
+  await expect(panel).toContainText('No routine send recorded')
+  await expect(panel).toContainText('Next expected send')
+  await expect(panel.getByRole('link', { name: 'Troubleshoot a missing send' })).toHaveAttribute('href', '/docs/scheduled-agents/#troubleshooting')
+  late = true
+  await page.reload()
+  await expect(panel).toContainText('No send request received')
+  await expect(panel).toContainText('Late arrival')
+  await expect(panel).toContainText('receiving mail server rejected the email')
+  await expect(panel.getByRole('link', { name: 'Delivery failed' })).toHaveAttribute('href', '/post/?id=late-digest#delivery')
+})
