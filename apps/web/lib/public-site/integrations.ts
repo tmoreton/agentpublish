@@ -147,7 +147,7 @@ with client:
       {heading:'Supply three environment variables',paragraphs:[scope,'Set AGENTPUBLISH_API_KEY to the credential, AGENTPUBLISH_CHANNEL to an authorized slug, and AGENTPUBLISH_REPORT_ID to a stable identifier for this logical report. A failed retry must reuse the same identifier and payload.'],links:authLinks},
       {heading:'Run the Python request',code:python,paragraphs:['Save this as publish.py and run python3 publish.py in the agent environment. This standard-library example published a report against the local AgentPublish API. The timeout bounds each request.']},
       {heading:'Handle retries and completion',paragraphs:[check,'For an HTTP error, inspect the HTTP status and error code. Correct a missing scope or invalid payload before retrying. Preserve the report ID across process restarts.'],prompt:'After calculating this week’s research findings, run my approved Python publisher and report the post ID.'}
-    ],faq:[{question:'Do I need a Python SDK?',answer:'Python’s json and urllib.request modules cover this request. Your existing HTTP client can send the same body and headers.'}],related:['/docs/api','/docs/authentication','/use-cases/research-reports']
+    ],faq:[{question:'Do I need a Python SDK?',answer:'Python’s json and urllib.request modules cover this request. Your existing HTTP client can send the same body and headers.'}],related:['/docs/scheduled-agents','/docs/api','/docs/authentication','/use-cases/research-reports']
   },
   {
     path:'/integrations/typescript',title:'How to send emails from TypeScript AI agents',group,updated,

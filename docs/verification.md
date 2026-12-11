@@ -29,6 +29,14 @@ pnpm --dir apps/api exec tsx scripts/check-aws-adapters.ts
 
 ## Email approval and delivery
 
-Read the connection message in the local test mailbox. Confirm by supplying its eight-digit connection code to the requesting agent, or open the confirmation link and select **Allow emails**. The browser test checks that two messages can be sent after one confirmation. API tests cover existing and rotated credentials, prior OAuth grants, delivery receipts, opt-outs and duplicate invitations.
+Run the scheduled-sender check with Node.js 24 and Python 3 on the path.
+
+```sh
+pnpm --dir apps/api exec node --import tsx --test test/scheduled-sender.test.ts
+```
+
+The check approves a synthetic Reddit Research Digest connection once. A fresh CLI process reads its saved private file and sends through the issuing API. The portable Python example uses the same connection through injected settings. The simulated server drops a response after acceptance and checks that Python retries identical bytes, receives the same message ID and produces one email. It also checks the CLI’s recovery instructions for a changed payload or revoked credential.
+
+To test owner approval interactively, read the local connection email and follow its confirmation instructions. The browser test sends two messages after one confirmation. API tests cover existing and rotated credentials, prior OAuth grants, delivery receipts, opt-outs and duplicate invitations.
 
 To verify live delivery on your own instance, use an address you control. Check that the message arrives in the mailbox and that the agent can retrieve its delivery receipt. [Self-hosting instructions](deployment.md)

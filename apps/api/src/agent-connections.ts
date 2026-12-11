@@ -3,12 +3,12 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { emailField, hasSignupInvitation, rateLimit, sourceIp } from './auth.js';
 import { identityForApprovedEmail, usingCognito } from './auth-provider.js';
-import { suppressKey } from './delivery-receipts.js';
+import { connectionMilestone, personalDestination, readDeliveryStatus, suppressKey } from './delivery-receipts.js';
 import { connectionEmailName } from './email-frame.js';
 import type { Env } from './env.js';
 import {
   agentPk, atomic, audit, bearer, channelPk, create, denied, fail, full, guard, hash, input,
-  effectiveScopes, newAgentCredential, now, personalEmailScopes as scopes, profile, provisionUser, required, secret, uid, unauthorized, update, userPk, wsPk,
+  effectiveScopes, inactivePersonalKey, membership, missing, newAgentCredential, now, personalEmailScopes as scopes, personalKeyStatus, profile, provisionUser, required, secret, uid, unauthorized, update, userPk, wsPk, type Ctx,
 } from './model.js';
 import type { Row, Store } from './store.js';
 
@@ -26,6 +26,7 @@ const codeDigest = (poll: string, code: string) =>
   createHmac('sha256', poll).update('AgentPublish connection approval\0' + code).digest();
 const pollKey = (token: string) => 'agent-connection:' + hash(token);
 const verifyKey = (token: string) => 'connection-approval:' + hash(token);
+export const pendingKey = (email: string) => 'pending-connections:' + hash(email);
 // Only a live request with its private seed AND the caller's polling secret can recover the key.
 const issuedKey = (poll: string, seed: string) =>
   'af_' + createHmac('sha256', seed).update('AgentPublish connection key\0' + poll).digest('base64url');
@@ -45,6 +46,86 @@ async function onboardingAllowed(store: Store, email: string, binding?: Row) {
 }
 
 export const agentConnections = new Hono<Env>();
+
+async function personalOwner(c: Ctx) {
+  const ctx = await membership(c, 'owner');
+  const { store, user, workspace } = ctx;
+  const account = await required(store, userPk(user.id));
+  if (workspace.id !== account.workspace_id || workspace.personal_channel_id !== account.personal_channel_id) missing();
+  const channel = await required(store, channelPk(account.personal_channel_id));
+  if (channel.owner_id !== user.id || channel.workspace_id !== workspace.id ||
+      channel.purpose !== 'personal_inbox' || channel.visibility !== 'private') missing();
+  return { ...ctx, account, channel };
+}
+
+export async function ownedConnection(c: Ctx, id: string) {
+  const ctx = await personalOwner(c);
+  const agent = await required(ctx.store, agentPk(id));
+  if (!agent.connection_key_id || agent.workspace_id !== ctx.workspace.id ||
+      agent.channel_ids?.length !== 1 || agent.channel_ids[0] !== ctx.channel.id) missing();
+  return { ...ctx, agent };
+}
+
+async function sendingAccess(store: Store, agent: Row) {
+  const original = await store.get(agent.pk, 'cred:' + agent.connection_key_id);
+  const issued_credential_status = personalKeyStatus(agent, original);
+  const canSend = (key: Row) => effectiveScopes(agent, key.scopes).includes('email:send:personal');
+  if (agent.status !== 'active' || (issued_credential_status === 'active' && original && canSend(original)))
+    return { issued_credential_status, credential_status: issued_credential_status };
+  let expired = false, after: string | undefined;
+  do {
+    const keys = await store.query(agent.pk, { prefix: 'cred:', after });
+    for (const key of keys.items) {
+      if (!canSend(key)) continue;
+      const state = personalKeyStatus(agent, key);
+      if (state === 'active') return { issued_credential_status, credential_status: state };
+      if (state === 'expired') expired = true;
+    }
+    after = keys.next;
+  } while (after);
+  return { issued_credential_status, credential_status: expired ? 'expired' : 'revoked' };
+}
+
+export async function connectionStatus(c: Ctx, id: string) {
+  const { store, agent, account } = await ownedConnection(c, id);
+  const [first, latest, milestone, access, destination] = await Promise.all([
+    store.query(agent.pk, { prefix: 'post:', limit: 1 }),
+    store.query(agent.pk, { prefix: 'post:', reverse: true, limit: 1 }),
+    connectionMilestone(store, agent),
+    sendingAccess(store, agent),
+    personalDestination(store, agent.id, account.id),
+  ]);
+  const last = latest.items[0];
+  const receipt = last && await readDeliveryStatus(store, { id: last.post_id, created_at: last.created_at });
+  return {
+    approved_at: agent.created_at,
+    destination,
+    ...access,
+    first_send_received_at: first.items[0]?.created_at ?? null,
+    ...milestone,
+    last_attempt: last && receipt ? {
+      message_id: last.post_id, accepted_at: last.created_at, status: receipt.status,
+      provider_confirmation: receipt.provider_confirmation, test: last.test ?? null,
+    } : null,
+  };
+}
+
+agentConnections.get('/pending', async (c) => {
+  const { store, account } = await personalOwner(c);
+  const [pending, deleted] = await Promise.all([
+    store.query(pendingKey(account.email), { reverse: true }),
+    profile(store, 'auth:deleted:' + account.id),
+  ]);
+  const time = Date.now();
+  return c.json({ items: pending.items.filter(row =>
+    row.ttl * 1000 > time && (!row.existing_subject || row.existing_subject === account.id) &&
+    !(deleted?.deleted_at >= row.created)
+  ).map(row => ({
+    request_id: row.request_id, agent_name: row.agent_name, email: account.email, expires_at: row.expires_at,
+    status: Date.parse(row.expires_at) > time ? 'pending' : 'expired',
+  })) });
+});
+
 agentConnections.post('/', async (c) => {
   const { email, agent_name } = await input(c, connectionRequestInput);
   const store = c.get('store');
@@ -68,6 +149,9 @@ agentConnections.post('/', async (c) => {
   const ops = [request];
   if (sendInvitation) {
     ops.push(
+      create(pendingKey(email), request_id, {
+        request_id, agent_name, expires_at, existing_subject: existing?.user_id, created, ttl: ttl + 86400,
+      }),
       create(verifyKey(verification), 'meta', { request_pk: pk, ttl }),
       create('outbox', 'connection:' + request_id, {
         kind: 'agent_connection', request_pk: pk, verification_token: verification, approval_code: code, ttl,
@@ -132,6 +216,8 @@ async function approve(store: Store, request: Row) {
         integration_type: 'rest', workspace_id: workspace.id, channel_ids: [channel.id],
         status: 'active', created_at, connection_key_id: credential.id }),
       create(workspace.pk, 'agent:' + agentId, { agent_id: agentId }),
+      create(agentPk(agentId), 'connection-delivery', { delivered_at: null, approved_email: current.email }),
+      { del: { pk: pendingKey(current.email), sk: current.request_id } },
       ...writes,
       audit(workspace.id, user.id, 'agent.connection.approve', agentId),
       update(current, { status: 'approved', agent_id: agentId, channel_id: channel.id }),
@@ -183,7 +269,9 @@ agentConnections.post('/poll', async (c) => {
   const [key, agent] = await Promise.all([
     profile(store, 'key:' + request.credential_hash), profile(store, agentPk(request.agent_id)),
   ]);
-  if (key?.status !== 'active' || agent?.status !== 'active') gone();
+  if (!key || !agent) gone();
+  const state = personalKeyStatus(agent, key);
+  if (state !== 'active') inactivePersonalKey(state, 410);
   return c.json({ status: 'connected', api_key: issuedKey(poll_token, request.credential_seed), agent_id: request.agent_id,
     channel_id: request.channel_id, scopes: effectiveScopes(agent, key.scopes) });
 });

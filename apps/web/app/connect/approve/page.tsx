@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Notice, Outer, useAction } from '../../../components/ui'
+import { Field, Notice, Outer, useAction } from '../../../components/ui'
 import styles from './approval.module.css'
 import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../../lib/api'
 
@@ -17,6 +17,7 @@ type RequestDetails = {
 
 export default function ApproveConnection() {
   const token = useRef('')
+  const [keyInput, setKeyInput] = useState('')
   const [request, setRequest] = useState<RequestDetails>()
   const [error, setError] = useState('')
   const [recovery, setRecovery] = useState<'settings' | 'support'>()
@@ -28,10 +29,8 @@ export default function ApproveConnection() {
       token.current = incoming
       history.replaceState(null, '', location.pathname)
     }
-    if (!token.current) {
-      setError('Open the confirmation link in your AgentPublish email.')
-      return
-    }
+    // Honor links from approval emails already in flight during the rollout.
+    if (!token.current) return
     const controller = new AbortController()
     api<RequestDetails>('/v1/agent-connections/review', {
       body: { verification_token: token.current }, signal: controller.signal,
@@ -52,7 +51,23 @@ export default function ApproveConnection() {
         {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
         {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
         <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
-        {!request && !error && <p role="status">Loading your request…</p>}
+        {!request && (
+          <form className="ap-stack" onSubmit={event => {
+            event.preventDefault()
+            void task.run(async () => {
+              setError('')
+              const proof = keyInput.trim()
+              const details = await api<RequestDetails>('/v1/agent-connections/review', { body: { verification_token: proof } })
+              token.current = proof
+              setKeyInput('')
+              setRequest(details)
+            })
+          }}>
+            <p>Paste the confirmation key from your AgentPublish email to review the agent and its destination.</p>
+            <Field label="Confirmation key"><input type="password" required autoComplete="off" value={keyInput} onChange={e => setKeyInput(e.target.value)} /></Field>
+            <button className="apub-btn apub-primary" disabled={task.busy}>Review request</button>
+          </form>
+        )}
         {request && (approved ? (
           <>
             <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>

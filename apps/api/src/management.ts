@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
+import { connectionStatus } from './agent-connections.js';
 import type { Store, Row, Op } from './store.js';
 import {
   adminChannel,
@@ -390,6 +391,8 @@ management.get('/v1/agents/:id', async (c) => {
   if (agent.workspace_id !== workspace.id) missing();
   return c.json(await agentView(store, agent));
 });
+management.get('/v1/agents/:id/connection-status', async (c) =>
+  c.json(await connectionStatus(c, c.req.param('id'))));
 management.patch('/v1/agents/:id', async (c) => {
   const body = await input(c, agentSchema.partial()),
     { agent, workspace, user, member, store } = await manageAgent(c, c.req.param('id'));

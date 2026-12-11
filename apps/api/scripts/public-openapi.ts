@@ -55,7 +55,7 @@ export const publicSpec = {
   externalDocs:{url:'/docs/api/'},
   paths:{
     '/v1/agent-connections':{post:{operationId:'requestPersonalConnection',summary:'Ask the owner to approve a personal agent connection by email',
-      security:[],description:'Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.',
+      security:[],description:'Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or open the confirmation page, paste the confirmation key from the email and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.',
       requestBody:request(ref('PersonalConnectionRequest')),
       responses:{'202':jsonResponse('Request accepted. Poll at poll_interval_seconds.',ref('ConnectionPending')),'400':problem('Invalid email address or agent name.'),'429':connectionLimited}}},
     '/v1/agent-connections/poll':{post:{operationId:'pollPersonalConnection',summary:'Collect the scoped key after owner approval',
@@ -65,7 +65,7 @@ export const publicSpec = {
         '202':jsonResponse('Waiting for owner approval.',object({status:{const:'pending'}})),
         '400':problem('Invalid polling request.'),'410':connectionGone,'429':connectionLimited}}},
     '/v1/agent-connections/review':{post:{operationId:'reviewPersonalConnection',summary:'Show the owner the request details from their emailed approval link',
-      security:[],description:'For the owner’s browser. Reading the details leaves the request pending. The verification token from the link is separate from the agent’s poll token.',
+      security:[],description:'For the owner’s browser. Reading the details leaves the request pending. The verification token pasted from the email is separate from the agent’s poll token.',
       requestBody:request(ref('OwnerVerification')),
       responses:{'200':jsonResponse('Connection details for the owner to review.',ref('ConnectionReview')),'400':problem('Invalid review request.'),'410':connectionGone}}},
     '/v1/agent-connections/approve':{post:{operationId:'approvePersonalConnection',summary:'Allow the agent to email the owner',
@@ -158,7 +158,7 @@ export const publicSpec = {
       Reply:object({id:string,post_id:string,message:string,created_at:date}),
       PostChanges:schemaFromZod(changes),PublishPost:schemaFromZod(publishInput),SendEmail:schemaFromZod(emailInput),
       QueuedEmail:object({message_id:string,post_id:string,status:{const:'queued'},recipient_type:{enum:['verified_account','channel']},status_url:string,url:{type:'string',format:'uri'}}),
-      DeliveryStatus:object({message_id:string,status:{enum:['queued','processing','scheduled','failed','quota','submitted','simulated','delivered','suppressed','bounced']},counts:{type:'object',additionalProperties:{type:'integer',minimum:0}},provider_confirmation:{type:'boolean'},counts_scope:{enum:['page','recorded_receipts']},next_cursor:{type:['string','null']}}),
+      DeliveryStatus:object({message_id:string,status:{enum:['queued','processing','awaiting_outcome','expired','scheduled','failed','quota','submitted','simulated','delivered','suppressed','bounced']},counts:{type:'object',additionalProperties:{type:'integer',minimum:0}},provider_confirmation:{type:'boolean'},counts_scope:{enum:['page','recorded_receipts']},next_cursor:{type:['string','null']}}),
       ApiError:object({error:object({code:string,message:string}),request_id:string},['error'])
     }
   }

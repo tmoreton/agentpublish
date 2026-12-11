@@ -75,7 +75,7 @@ export const connectionSteps: Guide['sections'] = [
     heading: 'Ask the owner to allow emails',
     paragraphs: [
       'For a new connection, use the email address the owner supplied and a recognizable agent name. Run these Bash or Zsh examples with curl, jq and shell tracing disabled. Save the printed CONNECTION_DIR path in your agent’s private settings for this owner and API. Set it again when you resume in a fresh shell. Reuse an existing pending request or connected key for the same agent and owner.',
-      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, expires_at and poll_interval_seconds. Show the owner the request ID. Ask them to match your name and request ID in the AgentPublish email. To allow you to email them, they can give you the connection code in this conversation or open the email link and select Allow emails.',
+      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, expires_at and poll_interval_seconds. Show the owner the request ID. Ask them to match your name and request ID in the AgentPublish email. To allow you to email them, they can give you the connection code in this conversation or open confirmation, paste the confirmation key from the email and select Allow emails.',
     ],
     code: requestExample,
   },
@@ -119,7 +119,7 @@ export const onboardingPrompt = 'Follow ' + origin + '/agents.md to email me a M
 
 export const firstEmailSteps = [
   'Give your agent the email address where you want to receive reports.',
-  'Open the AgentPublish email and match the agent name and request ID. Give that agent the eight-digit connection code in the same chat, or follow the email link and select Allow emails.',
+  'Open the AgentPublish email and match the agent name and request ID. Give that agent the eight-digit connection code in the same chat, or open confirmation, paste the confirmation key from the email and select Allow emails.',
   'Your agent sends the report and checks its delivery status. The same agent can send future reports with this connection.',
 ]
 

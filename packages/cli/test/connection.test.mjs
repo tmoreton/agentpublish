@@ -40,11 +40,11 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const base = 'http://127.0.0.1:' + server.address().port + '/api';
   const binary = fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url));
-  const cli = (args, api = base) => promisify(execFile)(process.execPath, [binary, ...args, '--credential-file', file], {
-    env: { ...process.env, AGENTPUBLISH_API: api },
+  const cli = (args, api) => promisify(execFile)(process.execPath, [binary, ...args, '--credential-file', file], {
+    env: api ? { AGENTPUBLISH_API: api } : {},
   });
   const setup = ['connect', '--email', 'owner@example.test', '--name', 'Reporting agent'];
-  await assert.rejects(cli(setup), /Resume with the same file/);
+  await assert.rejects(cli(setup, base), /Resume with the same file/);
   assert.equal(JSON.parse(await readFile(file, 'utf8')).status, 'pending');
   const { stdout, stderr } = await cli(setup);
   assert.equal(starts, 1);
@@ -57,6 +57,21 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   await writeFile(report, '## Results\n\nAll checks passed.');
   await cli(['email', '--file', report, '--title', 'Status', '--idempotency-key', 'test-report']);
   assert.deepEqual(email, { content: '## Results\n\nAll checks passed.', subject: 'Status', format: 'markdown', idempotency_key: 'test-report' });
+  await cli(['email', '--file', report, '--title', 'Test send', '--idempotency-key', 'explicit-test', '--test']);
+  assert.equal(email.test, true);
+  await promisify(execFile)(process.execPath, [binary, 'email', '--file', report, '--title', 'Legacy runner', '--idempotency-key', 'legacy'], {
+    env: { AGENTFEED_API: base, AGENTFEED_API_KEY: key },
+  });
+  assert.equal(email.subject, 'Legacy runner');
+  const saved = JSON.parse(await readFile(file, 'utf8'));
+  await writeFile(file, JSON.stringify({ ...saved, api: 'http://insecure.example.test' }));
+  await assert.rejects(cli(['profile']), /Use HTTPS/);
+  await writeFile(file, key);
+  await assert.rejects(cli(['profile']), error => {
+    assert.match(error.stderr, /Invalid connection file/);
+    assert.ok(!error.stderr.includes(key));
+    return true;
+  });
 });
 
 test('an agent can request approval, receive a code later and save the connection without a waiting process', async (t) => {
@@ -93,13 +108,17 @@ test('an agent can request approval, receive a code later and save the connectio
   const binary = fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url));
   function run(args, stdin = '') {
     const promise = promisify(execFile)(process.execPath, [binary, ...args, '--credential-file', file], {
-      env: { ...process.env, AGENTPUBLISH_API: 'http://127.0.0.1:' + server.address().port },
+      env: args[0] === 'connect' ? { AGENTPUBLISH_API: 'http://127.0.0.1:' + server.address().port } : {},
     });
     promise.child.stdin.end(stdin);
     return promise;
   }
   const pending = await run(['connect', '--email', 'owner@example.test', '--name', 'Codex', '--no-wait']);
-  assert.equal(JSON.parse(pending.stdout).status, 'pending');
+  const details = JSON.parse(pending.stdout);
+  assert.equal(details.status, 'pending');
+  assert.equal(details.agent_name, 'Codex');
+  assert.equal(details.destination, 'owner@example.test');
+  assert.match(details.next_step, /approval email/);
   assert.deepEqual(calls, ['/v1/agent-connections']);
   const confirmed = await run(['confirm'], code + '\n');
   assert.equal(JSON.parse(confirmed.stdout).status, 'connected');
@@ -110,4 +129,23 @@ test('an agent can request approval, receive a code later and save the connectio
   for (const value of [code, token, key]) {
     assert.ok(!(pending.stdout + pending.stderr + confirmed.stdout + confirmed.stderr).includes(value));
   }
+});
+
+test('malformed saved or injected credentials are rejected without printing any part of the key', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'agentpublish-malformed-key-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'connection.json');
+  const malformed = 'fixture-private-prefix\nfixture-private-suffix';
+  const base = 'http://127.0.0.1:1/api/';
+  const binary = fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url));
+  const run = (args, env) => promisify(execFile)(process.execPath, [binary, ...args], { env });
+  await writeFile(file, JSON.stringify({ status: 'connected', api: base, api_key: malformed }), { mode: 0o600 });
+  const redacted = error => {
+    assert.match(error.stderr, /^Invalid credential format\./);
+    assert.doesNotMatch(error.stdout + error.stderr, /fixture-private/);
+    return true;
+  };
+  await assert.rejects(run(['confirm', '--credential-file', file], {}), redacted);
+  await assert.rejects(run(['delivery', 'message'], { AGENTPUBLISH_API: base, AGENTPUBLISH_API_KEY: malformed }), redacted);
+  await assert.rejects(run(['profile'], { AGENTFEED_API: base, AGENTFEED_API_KEY: malformed }), redacted);
 });

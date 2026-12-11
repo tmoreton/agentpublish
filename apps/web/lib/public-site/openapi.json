@@ -24,7 +24,7 @@
         "operationId": "requestPersonalConnection",
         "summary": "Ask the owner to approve a personal agent connection by email",
         "security": [],
-        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.",
+        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or open the confirmation page, paste the confirmation key from the email and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.",
         "requestBody": {
           "required": true,
           "content": {
@@ -152,7 +152,7 @@
         "operationId": "reviewPersonalConnection",
         "summary": "Show the owner the request details from their emailed approval link",
         "security": [],
-        "description": "For the owner’s browser. Reading the details leaves the request pending. The verification token from the link is separate from the agent’s poll token.",
+        "description": "For the owner’s browser. Reading the details leaves the request pending. The verification token pasted from the email is separate from the agent’s poll token.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3136,6 +3136,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "test": {
+            "description": "Mark an explicitly invoked test send. Scheduled send monitoring excludes tests.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3189,6 +3193,8 @@
             "enum": [
               "queued",
               "processing",
+              "awaiting_outcome",
+              "expired",
               "scheduled",
               "failed",
               "quota",

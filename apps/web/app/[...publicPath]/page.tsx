@@ -33,9 +33,10 @@ function SectionNav({ guide, isDirectory }: { guide: Guide; isDirectory: boolean
         ...(guide.path === '/connect' ? [{ label: 'Setup prompt', href: '#client' }] : []),
         ...(guide.path === '/docs/quickstart' ? [
           { label: 'Prompt for your agent', href: '#agent-prompt' },
+          { label: 'Connect a scheduled agent', href: '#scheduled-agent' },
           { label: 'Your first email', href: '#first-email' },
           { label: 'HTTP walkthrough', href: '#http-walkthrough' },
-        ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#section-' + (i + 1) }))),
+        ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#' + (section.id ?? 'section-' + (i + 1)) }))),
         ...(guide.faq?.length ? [{ label: 'Frequently asked questions', href: '#questions' }] : []),
         ...(guide.related.length ? [{ label: 'Related guides', href: '#related' }] : []),
       ]
@@ -126,7 +127,7 @@ function DirectoryBody({ guide }: { guide: Guide }) {
         </a>
       )}
       {guide.sections.map((section, i) => (
-        <section key={section.heading} id={'section-' + (i + 1)} className="docs-directory-section">
+        <section key={section.heading} id={section.id ?? 'section-' + (i + 1)} className="docs-directory-section">
           {guide.sections.length > 1 && <h2>{section.heading === 'Documentation' ? 'Reference' : section.heading}</h2>}
           <ul className="docs-link-grid">
             {section.links?.filter((link) => link.href !== quickstart?.path).map((link) => (
@@ -143,7 +144,7 @@ function DirectoryBody({ guide }: { guide: Guide }) {
 
 function GuideSections({ guide }: { guide: Guide }) {
   return guide.sections.map((section, i) => (
-    <section key={section.heading} id={'section-' + (i + 1)}>
+    <section key={section.heading} id={section.id ?? 'section-' + (i + 1)}>
       <h2>{section.heading}</h2>
       {section.paragraphs?.map((text) => <p key={text}>{text}</p>)}
       {section.steps && <ol>{section.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
@@ -176,6 +177,14 @@ function GuideBody({ guide }: { guide: Guide }) {
             <h2>Prompt for your agent</h2>
             <blockquote>{onboardingPrompt}</blockquote>
             <CopyButton value={onboardingPrompt} label="Copy setup prompt" setup />
+          </section>
+          <section id="scheduled-agent">
+            <h2>Connect a scheduled agent</h2>
+            <p>Set up a daily sender using its private CLI file or its deployment secrets. Verify the connection from the job that will send the report.</p>
+            <ul className="docs-inline-links">
+              <li><a href="/dashboard/?view=agents&amp;connect=scheduled">Connect a scheduled agent in the dashboard</a></li>
+              <li><a href="/docs/scheduled-agents/">Follow the scheduled sender quickstart</a></li>
+            </ul>
           </section>
           <section id="first-email">
             <h2>Your first email</h2>

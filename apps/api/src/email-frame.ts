@@ -50,17 +50,19 @@ ${footer ? `<div style="border-top:1px solid #ddd;margin-top:24px;padding-top:14
 
 export function formatActionEmail(options: {
   subject: string; heading: string; description: string; actionLabel: string; actionUrl: string; note?: string;
-  approval?: { instruction: string; code: string };
+  approval?: { instruction: string; code: string }; confirmationKey?: string;
 }) {
-  const { subject, heading, description, actionLabel, actionUrl, note, approval } = options;
+  const { subject, heading, description, actionLabel, actionUrl, note, approval, confirmationKey } = options;
   const url = emailUrl(actionUrl);
   const action = url ? `<p style="margin:20px 0">${emailLink(actionLabel, url, true)}</p>` : '';
+  const keyLabel = 'For browser approval, open confirmation and paste this confirmation key to review the request.';
+  const keyBlock = confirmationKey ? `<p>${keyLabel}</p><p style="overflow-wrap:anywhere"><code>${escapeEmailHtml(confirmationKey)}</code></p>` : '';
   const codeBlock = approval
     ? `<p>${escapeEmailHtml(approval.instruction)}</p><p style="margin:14px 0;font:700 28px/1.3 monospace;letter-spacing:3px">${escapeEmailHtml(approval.code)}</p>` : '';
   return {
     subject: mailSubject(subject),
-    text: [heading, description, approval?.instruction, approval?.code, url && actionLabel + ': ' + url, note].filter(Boolean).join('\n\n'),
-    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${codeBlock}${action}`, note ? escapeEmailHtml(note) : ''),
+    text: [heading, description, approval?.instruction, approval?.code, url && actionLabel + ': ' + url, confirmationKey && keyLabel, confirmationKey, note].filter(Boolean).join('\n\n'),
+    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${codeBlock}${action}${keyBlock}`, note ? escapeEmailHtml(note) : ''),
   };
 }
 

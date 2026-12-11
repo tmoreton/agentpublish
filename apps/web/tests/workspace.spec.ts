@@ -124,7 +124,7 @@ test('a new account sends a test email to its own verified inbox and sees receip
       },
       { timeout: 15_000 },
     )
-    .toBe('simulated')
+    .toBe('Simulated delivery')
 })
 
 test('an anonymous visitor reads a public report and subscribes independently', async ({

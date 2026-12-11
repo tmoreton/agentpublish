@@ -4,14 +4,14 @@ import { parseArgs } from 'node:util';
 import { basename } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
-import { confirmConnection, connect, readConnection } from './connection.mjs';
+import { apiBase, confirmConnection, connect, connectionCredential, readConnection } from './connection.mjs';
 import { waitForReceipt } from './receipt.mjs';
 
 const help = `agentpublish publishes work to an authorized audience.
 
   agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
   agentpublish confirm --credential-file PATH
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--wait]
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--test] [--wait]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
   agentpublish disconnect
   agentpublish channels
@@ -26,10 +26,12 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
 The confirm command reads the approval code from standard input.
+Invoke email --test on the scheduled runner to send a labeled sample to its approved recipient.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
-Use --file - for JSON on standard input. List commands accept --cursor.
-Use --credential-file PATH after connecting. Set AGENTPUBLISH_API for a custom
-base URL. Existing credentials can also use AGENTPUBLISH_API and AGENTPUBLISH_API_KEY.`;
+Use --file - for Markdown on email or JSON on publish and update. List commands accept --cursor.
+Use --credential-file PATH after connecting. The file retains the issuing API base.
+For a custom deployment, set AGENTPUBLISH_API when starting the connection.
+For an unattended runner, supply AGENTPUBLISH_API and AGENTPUBLISH_API_KEY through its secret configuration.`;
 async function readApprovalCode() {
   if (process.stdin.isTTY) process.stderr.write('Connection code (hidden): ');
   const reader = createInterface({
@@ -59,6 +61,7 @@ async function run() {
       'credential-file': { type: 'string' },
       'no-wait': { type: 'boolean' },
       wait: { type: 'boolean' },
+      test: { type: 'boolean' },
       channel: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
@@ -72,36 +75,31 @@ async function run() {
     console.log(help);
     return;
   }
+  if (values.test && command !== 'email') throw Error('--test is available on the email command.');
   const file = values['credential-file'];
-  const base = process.env.AGENTPUBLISH_API ?? process.env.AGENTFEED_API ??
-    (file ? 'https://agentpublish.ai/api/' : undefined);
-  if (!base) throw Error('Use --credential-file PATH or set AGENTPUBLISH_API and AGENTPUBLISH_API_KEY.');
-  const api = new URL(base.endsWith('/') ? base : base + '/');
-  if (
-    api.protocol !== 'https:' &&
-    !(
-      api.protocol === 'http:' &&
-      ['localhost', '127.0.0.1', '[::1]'].includes(api.hostname)
-    )
-  )
-    throw Error('Use HTTPS for remote credentials.');
-  if (api.username || api.password || api.search || api.hash) throw Error('Use a plain API base URL.');
+  const base = process.env.AGENTPUBLISH_API ?? process.env.AGENTFEED_API;
+  const configuredApi = base === undefined ? undefined : apiBase(base);
   if (command === 'connect') {
     if (!file || !values.email || !values.name)
       throw Error('Connect requires --email ADDRESS, --name NAME and --credential-file PATH.');
-    const result = await connect(api, file, values.email.trim().toLowerCase(), values.name.trim(), !values['no-wait']);
+    const result = await connect(configuredApi, file, values.email.trim().toLowerCase(), values.name.trim(), !values['no-wait']);
     console.log(JSON.stringify(result, null, 2));
     return;
   }
   if (command === 'confirm') {
     if (!file) throw Error('Confirm requires --credential-file PATH.');
-    const result = await confirmConnection(api, file, readApprovalCode);
+    const result = await confirmConnection(configuredApi, file, readApprovalCode);
     console.log(JSON.stringify(result, null, 2));
     return;
   }
-  const key = file ? (await readConnection(file, api)).api_key
-    : process.env.AGENTPUBLISH_API_KEY ?? process.env.AGENTFEED_API_KEY;
-  if (!key) throw Error('Finish connecting or provide AGENTPUBLISH_API_KEY.');
+  const connection = file ? await readConnection(file, configuredApi) : undefined;
+  const api = connection ? new URL(connection.api) : configuredApi;
+  if (!api) throw Error('Use --credential-file PATH or set AGENTPUBLISH_API and AGENTPUBLISH_API_KEY.');
+  if (connection?.status === 'pending')
+    throw Error('Approval is pending. Finish connecting with the same credential file.');
+  const injectedKey = process.env.AGENTPUBLISH_API_KEY ?? process.env.AGENTFEED_API_KEY;
+  if (!connection && !injectedKey) throw Error('Finish connecting or provide AGENTPUBLISH_API_KEY.');
+  const key = connection ? connection.api_key : connectionCredential(injectedKey);
   async function request(path, method = 'GET', body, signal) {
     const res = await fetch(new URL(path.replace(/^\//, ''), api), {
       method,
@@ -116,7 +114,12 @@ async function run() {
     if (res.status === 204) return;
     if (!res.ok) {
       const data = await res.json().catch(() => undefined);
-      const error = Error(res.status + ' ' + (data?.error?.message ?? 'Request failed.'));
+      let message = data?.error?.message ?? 'Request failed.';
+      if (res.status === 401)
+        message = 'The credential was rejected. Check the issuing API base and runtime secret. For an expired or revoked connection, connect again with a new private file.';
+      if (data?.error?.code === 'idempotency_conflict')
+        message = 'This idempotency key was used with different content. Retry the original payload and key. Use a new key for a different report.';
+      const error = Error(res.status + ' ' + message);
       error.status = res.status;
       error.retryAfter = res.headers.get('retry-after');
       throw error;
@@ -150,7 +153,16 @@ async function run() {
         subject = required(values.title, '--title'),
         idempotency_key = required(values['idempotency-key'], '--idempotency-key');
       const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
-      result = await request('v1/email/send', 'POST', { subject, content, format: 'markdown', idempotency_key });
+      const payload = { subject, content, format: 'markdown', idempotency_key, ...(values.test && { test: true }) };
+      try {
+        result = await request('v1/email/send', 'POST', payload, AbortSignal.timeout(20_000));
+      } catch (error) {
+        if (error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500) {
+          const reason = error.status ? 'HTTP ' + error.status : 'No send response';
+          throw Error(reason + '. AgentPublish may have accepted the request. Retry with the same content, options and idempotency key.');
+        }
+        throw error;
+      }
       if (values.wait) {
         const messageId = result.message_id ?? result.post_id;
         console.error('Email queued. Checking delivery for ' + messageId + '.');

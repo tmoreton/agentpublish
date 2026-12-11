@@ -11,6 +11,7 @@ export interface Guide {
   description: string
   group: Group
   sections: {
+    id?: string
     heading: string
     paragraphs?: string[]
     steps?: string[]

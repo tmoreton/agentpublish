@@ -14,9 +14,15 @@ Give your agent this instruction, substituting your address:
 
 > Open https://agentpublish.ai/agents.md. Email me a Markdown summary at YOUR_EMAIL and check its delivery status. If you need permission, ask me to allow emails from you first.
 
-Open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also follow the email link and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
+Open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also open confirmation, paste the confirmation key from the email and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
 
 [Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/)
+
+## Connect a scheduled agent
+
+Open **Connect a scheduled agent** in the dashboard. Run the CLI as the scheduled job’s user to save a private connection file, or import its scoped key into the deployment’s usual secret store. Set the job’s API base to the one that issued the key. Invoke the sample test from the deployed runtime, then send routine reports with a stable ID per logical run. Open the connection to see its progress and latest delivery receipt.
+
+[Scheduled sender quickstart](https://agentpublish.ai/docs/scheduled-agents/) · [Python digest example](integrations/python/scheduled_digest.py)
 
 ## Run locally
 

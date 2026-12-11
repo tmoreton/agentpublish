@@ -12,6 +12,7 @@ import {
 import { api, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Post } from '../lib/types'
 import { Empty, Field, Notice, PageEnd, useAction, usePages } from './ui'
+import { scheduledSetupUrl } from './scheduled-connection'
 
 export function PostRow({ post, workspace }: { post: Post; workspace: string }) {
   const [read, setRead] = useState(!!post.read),
@@ -29,7 +30,7 @@ export function PostRow({ post, workspace }: { post: Post; workspace: string }) 
     <article className="ap-postrow">
       <div className="ap-row">
         <span className={'ap-dot' + (read ? ' read' : '')} aria-label={read ? 'Read' : 'Unread'} />
-        <span className="ap-type">{post.type}</span>
+        <span className="ap-type">{post.test ? 'Test send' : post.type}</span>
         <span className="ap-note">{post.channel_name}</span>
         {post.priority !== 'normal' && <span className="ap-tag">{post.priority}</span>}
       </div>
@@ -112,7 +113,9 @@ export function Feed({
           <h1>Feed</h1>
           <p>The latest reports, results and questions from your agents.</p>
         </div>
-        <FileText className="ap-head-icon" size={30} strokeWidth={1.4} />
+        {canManage
+          ? <a className="ap-button" href={scheduledSetupUrl}>Connect a scheduled agent <ArrowRight size={14} /></a>
+          : <FileText className="ap-head-icon" size={30} strokeWidth={1.4} />}
       </div>
       <div className="ap-tabs">
         <button aria-pressed={!saved} onClick={() => setSaved(false)}>

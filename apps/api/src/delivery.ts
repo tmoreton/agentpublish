@@ -7,6 +7,7 @@ import {
   mark,
   receipt,
   itemReceipts,
+  personalDestination,
   saveCorrelation,
   type Status,
 } from './delivery-receipts.js';
@@ -166,17 +167,18 @@ export class Delivery {
     await this.store.write([{ put: { ...event, lease, lease_until: now + 90_000 }, if: event.rev }]);
     const claimed = await this.store.get(event.pk, event.sk);
     if (claimed?.lease !== lease) return;
-    const actionUrl = origin() + '/connect/approve/#token=' + event.verification_token;
+    const actionUrl = origin() + '/connect/approve/';
     const agent = connectionEmailName(request.agent_name);
     const mail = formatActionEmail({
       subject: 'An agent wants to email you',
       heading: 'Allow emails from this agent?',
       description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered.',
       approval: agent && event.approval_code ? {
-        instruction: 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it. You can also use the confirmation link below.',
+        instruction: 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it. You can also review the request in your browser.',
         code: event.approval_code,
       } : undefined,
       actionLabel: 'Open confirmation', actionUrl,
+      confirmationKey: event.verification_token,
       note: 'Request ID ' + request.request_id + '. This request expires in 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
     });
     try {
@@ -212,6 +214,8 @@ export class Delivery {
       post.workspace_id !== channel.workspace_id
     )
       return;
+    if (post.personal_recipient_id &&
+        sub.email !== await personalDestination(this.store, post.agent_id, post.personal_recipient_id)) return;
     return { post, channel, sub };
   }
   private async recipient(job: Extract<Job, { kind: 'recipient' }>) {

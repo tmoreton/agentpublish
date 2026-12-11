@@ -35,6 +35,7 @@ function currentView() {
     view: sections.some(([k]) => p.get('view') === k) ? p.get('view')! : 'feed',
     channel: p.get('channel') || '',
     agent: p.get('view') === 'agents' ? p.get('agent') || '' : '',
+    scheduled: p.get('view') === 'agents' && p.get('connect') === 'scheduled',
   }
 }
 export default function Dashboard() {
@@ -45,6 +46,7 @@ export default function Dashboard() {
   const [view, setView] = useState('feed'),
     [channelId, setChannelId] = useState(''),
     [agentId, setAgentId] = useState(''),
+    [scheduled, setScheduled] = useState(false),
     [menu, setMenu] = useState(false)
   const [detail, setDetail] = useState<Channel>(),
     [detailError, setDetailError] = useState(''),
@@ -67,7 +69,8 @@ export default function Dashboard() {
       setView(current.view)
       setChannelId(current.channel)
       setAgentId(current.agent)
-      if (current.agent) setId('')
+      setScheduled(current.scheduled)
+      if (current.agent || current.scheduled) setId('')
       setMenu(false)
     }
     change()
@@ -81,7 +84,8 @@ export default function Dashboard() {
       .then((me) => {
         if (ctl.signal.aborted) return
         setUser(me)
-        const wanted = currentView().agent ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
+        const current = currentView()
+        const wanted = current.agent || current.scheduled ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
         setId(me.workspaces.some((w) => w.id === wanted) ? wanted! : me.workspace_id)
       })
       .catch((e) => {
@@ -113,6 +117,7 @@ export default function Dashboard() {
     setView(next)
     setChannelId(channel)
     setAgentId('')
+    setScheduled(false)
     setMenu(false)
     history.pushState(
       null,
@@ -222,8 +227,11 @@ export default function Dashboard() {
               )}
               {view === 'agents' && canManage && (
                 <AgentList workspace={workspace.id} channels={channels.data} canManage={canManage}
+                  ownerEmail={workspace.id === user.workspace_id ? user.email : undefined}
+                  scheduled={scheduled}
                   agentId={agentId} onCloseAgent={() => {
                     setAgentId('')
+                    setScheduled(false)
                     history.replaceState(null, '', '/dashboard/?view=agents')
                   }} />
               )}

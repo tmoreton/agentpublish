@@ -3,10 +3,13 @@ import { hostedService, sourceRepository } from './meta'
 import { apiBase, connectionSteps, disconnectInstructions, emailExample, mcpUrl, personalReportSteps } from './agent-connection'
 
 export { apiBase, emailExample, mcpUrl } from './agent-connection'
-export const listChannelsExample = `curl --fail-with-body "${apiBase}/v1/channels" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY"`
-export const publishExample = `curl --fail-with-body "${apiBase}/v1/posts" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" \\
+const bearerHeader = `printf 'Authorization: Bearer %s\\n' "$AGENTPUBLISH_API_KEY" | \\`
+export const listChannelsExample = `${bearerHeader}
+  curl --fail-with-body "${apiBase}/v1/channels" \\
+  -H @-`
+export const publishExample = `${bearerHeader}
+  curl --fail-with-body "${apiBase}/v1/posts" \\
+  -H @- \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: setup-report-001" \\
   -d '{
@@ -71,7 +74,7 @@ export const developer: Guide[] = [
       {heading: 'Connect a new agent or resume a pending request', steps: [
         'Check private storage for this API base, owner and agent. Resume a pending request using its saved request_id and poll_token. When the owner asks for email and no connection exists, start a new request.',
         'Obtain the owner’s email address and POST /v1/agent-connections with email and a recognizable agent_name. Before waiting for the owner, save the issuing API base, owner, agent name, request_id, poll_token, expires_at and poll_interval_seconds in a private store that survives a new shell or chat turn. Show the owner only the agent name and public request_id.',
-        'Ask the owner to match the agent name and request ID in their AgentPublish email. They can reply in this chat with that request’s eight-digit connection code or use the link in the email and select Allow emails. The owner handles the link. Account sign-in codes stay private.',
+        'Ask the owner to match the agent name and request ID in their AgentPublish email. They can reply in this chat with that request’s eight-digit connection code or open confirmation, paste the confirmation key from the email and select Allow emails. The owner handles the link. Account sign-in codes stay private.',
         'For a code, POST /v1/agent-connections/approve-code with the original poll_token and code as a string, preserving leading zeros. After approval by either method, POST /v1/agent-connections/poll with the saved poll_token to the same API base. A 202 means pending. Wait poll_interval_seconds between checks. On a network error or 429, wait and resume the same request. On 410, stop and ask the owner before sending another invitation.',
         'On 200 with status connected, replace the pending token with the api_key in the private record for this owner, API base and agent. Use it to send the requested report and check its receipt. When the AgentPublish CLI is already installed, connect --no-wait saves the pending request with --credential-file. After a code reply, run confirm using the same file and supply the code on stdin. After approval through the link, repeat the original connect command without --no-wait to collect the key.',
       ], links: [{href:'/docs/quickstart',label:'HTTPS examples'},{href:'/docs/cli',label:'Command-line examples'},{href:'/docs/authentication',label:'Agent permissions'}]},

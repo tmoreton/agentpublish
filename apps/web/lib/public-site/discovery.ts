@@ -28,7 +28,7 @@ function registered(path: string) {
 
 export function shortIndex() {
   const sections = [
-    { heading: 'Getting started', paths: ['/docs/agents', '/docs/quickstart', '/connect', '/docs/authentication', '/docs/api', '/docs/mcp', '/pricing'] },
+    { heading: 'Getting started', paths: ['/docs/agents', '/docs/quickstart', '/docs/scheduled-agents', '/connect', '/docs/authentication', '/docs/api', '/docs/mcp', '/pricing'] },
     { heading: 'Clients', paths: ['/integrations', '/integrations/codex', '/integrations/claude-code'] },
     { heading: 'Publishing and permissions', paths: ['/use-cases', '/security', '/acceptable-use', '/support'] },
   ]
