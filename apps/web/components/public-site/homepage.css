@@ -6,11 +6,11 @@
   border-top: 1px solid var(--line);
   padding-block: clamp(26px, 3vw, 44px);
 }
-.apub-home-guides h2 {
+.apub-site .apub-home-guides h2 {
   font-size: clamp(1.65rem, 2.6vw, 2.35rem);
   letter-spacing: -0.05em;
 }
-.apub-guide-heading a {
+.apub-site .apub-guide-heading a {
   display: inline-block;
   padding-block: 5px;
   color: var(--muted);
@@ -68,19 +68,384 @@
 .apub-home-faq {
   padding-block: clamp(36px, 5vw, 72px);
 }
-.apub-home-faq h2 {
+.apub-site .apub-home-faq h2 {
   font-size: clamp(1.65rem, 3vw, 2.4rem);
 }
 .apub-home-faq details a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.apub-site .apub-demo-report-link {
+
+.apub-intro {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.09fr);
+  gap: clamp(32px, 5vw, 80px);
+  align-items: center;
+  padding-block: clamp(44px, 6vh, 80px);
+}
+.apub-site .apub-intro h1 {
+  font-size: clamp(2.875rem, 5.02vw, 4.2rem);
+  font-weight: 520;
+  letter-spacing: -.07em;
+  line-height: 1.015;
+  margin: 19px 0 16px;
+  text-wrap: balance;
+}
+.apub-intro h1 em {
+  font-size: 1.095em;
+  line-height: .95;
+  letter-spacing: -.038em;
+  white-space: nowrap;
+}
+.apub-lead {
+  color: var(--muted);
+  font-size: clamp(1rem, 1.25vw, 1.125rem);
+  letter-spacing: -.015em;
+}
+.apub-choices {
+  display: flex;
+  gap: 22px;
+  padding: 0;
+  margin: 21px 0 0;
+  min-width: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.apub-choices label {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 7px;
+  min-height: 46px;
+  font-size: .875rem;
+  font-weight: 510;
+  letter-spacing: -.018em;
+  color: var(--muted);
+  cursor: pointer;
+}
+.apub-choices label:hover {
+  color: var(--ink);
+}
+.apub-choices input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.apub-choices label:has(:focus-visible) {
+  outline: 3px solid #416fbd;
+  outline-offset: 2px;
+}
+.apub-choices label:has(:checked) {
+  font-weight: 625;
+  color: var(--ink);
+  box-shadow: 0 2px var(--ink);
+}
+/* Native radios keep the prompt and sample in sync, including in the static export. */
+.apub-intro:has([value="research"]:checked) [data-example="tests"],
+.apub-intro:not(:has([value="research"]:checked)) [data-example="research"],
+.apub-paper:has(:is(#show-receipt, #show-reply):checked) #sample-report,
+.apub-paper:not(:has(#show-receipt:checked)) #sample-receipt,
+.apub-paper:not(:has(#show-reply:checked)) #sample-reply {
+  display: none;
+}
+.apub-intro blockquote {
+  margin: 16px 0 18px;
+  font-size: .94rem;
+  letter-spacing: -.008em;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.apub-intro .apub-actions {
+  margin: 0;
+}
+.apub-intro .apub-actions a[href^="#"] {
+  display: none;
+}
+.apub-intro .apub-paste {
+  color: var(--muted);
+  margin-top: 10px;
+  font-size: .81rem;
+}
+.apub-intro .apub-protocols {
+  margin-top: 14px;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+.apub-intro .apub-protocols a,
+.apub-actions a[href^="#"],
+.apub-site .apub-next {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: var(--muted);
+}
+.apub-sample {
+  position: relative;
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 31px 30px 30px;
+  min-width: 0;
+  scroll-margin-top: 30px;
+}
+.apub-sample .apub-art {
+  position: absolute;
+  right: 20px;
+  top: -18px;
+  width: clamp(125px, 12vw, 176px);
+  pointer-events: none;
+}
+.apub-sample .apub-caption {
+  margin: 3px 0 17px;
+  color: var(--muted);
+  font-size: .75rem;
+}
+.apub-paper {
+  position: relative;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  box-shadow: 0 5px 12px #1a21100a, 0 1px 2px #1a211006;
+}
+.apub-paper .apub-choices {
+  margin: 0;
+  gap: clamp(15px, 2.2vw, 36px);
+  padding: 0 28px;
+}
+.apub-paper .apub-choices label {
+  min-height: 53px;
+}
+.apub-sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 419px;
+  padding: 25px 28px 22px;
+  font-size: .935rem;
+  letter-spacing: -.01em;
+  overflow-wrap: anywhere;
+}
+.apub-site .apub-sheet h2 {
+  margin: 0 0 13px;
+  font-size: clamp(1.5rem, 2.04vw, 1.875rem);
+  font-weight: 590;
+  line-height: 1.15;
+  letter-spacing: -.047em;
+  text-wrap: balance;
+}
+.apub-site .apub-sheet h3 {
+  margin-bottom: 4px;
+  font-size: .94rem;
+  font-weight: 620;
+  letter-spacing: -.016em;
+}
+.apub-sender,
+.apub-totals dt,
+.apub-note,
+.apub-sheet time {
+  color: var(--muted);
+}
+.apub-sender {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: .875rem;
+  margin-bottom: 20px;
+}
+.apub-sender strong {
+  color: var(--ink);
+  font-weight: 590;
+}
+.apub-sheet time {
+  font: .75rem 'IBM Plex Mono', monospace;
+  white-space: nowrap;
+}
+.apub-sender time {
+  margin-left: auto;
+}
+.apub-totals {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: 14px 0;
+  margin: 20px 0;
+  border-block: 1px solid var(--line);
+}
+.apub-totals div {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+}
+.apub-totals div + div {
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+.apub-totals dt {
+  font-size: .75rem;
+}
+.apub-totals dd {
+  margin: 0 0 3px;
+  font-size: 1.625rem;
+  font-weight: 555;
+  line-height: 1.17;
+  letter-spacing: -.04em;
+}
+.apub-totals div:last-child dd {
+  color: var(--danger);
+}
+.apub-sheet .apub-next {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 6px;
-  padding-block: 4px;
-  font-size: 0.82rem;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+  cursor: pointer;
+  padding-block: 16px 6px;
+  margin-top: auto;
+  font-size: .875rem;
+  font-weight: 535;
+}
+.apub-next:hover {
+  text-decoration-color: currentColor;
+}
+.apub-timeline {
+  list-style: none;
+  padding: 0;
+  margin: 10px 0 18px;
+  font-size: .875rem;
+}
+.apub-timeline li {
+  display: flex;
+  gap: 18px;
+  align-items: baseline;
+}
+.apub-timeline li + li {
+  margin-top: 14px;
+}
+.apub-dialogue {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0;
+}
+.apub-dialogue div {
+  border-left: 2px solid var(--line);
+  padding-left: 14px;
+}
+.apub-dialogue div:first-child {
+  border-color: var(--muted);
+}
+.apub-note {
+  font-size: .875rem;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+@media (max-width: 1080px) {
+  .apub-sample {
+    padding: 23px 18px 20px;
+  }
+  .apub-sheet {
+    padding: 22px 21px;
+  }
+  .apub-paper .apub-choices {
+    padding-inline: 21px;
+    gap: 16px;
+  }
+  .apub-paper .apub-choices label {
+    font-size: .81rem;
+  }
+}
+@media (max-width: 890px) {
+  .apub-intro {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+    gap: 48px;
+    padding-block: 36px 32px;
+  }
+  .apub-site .apub-intro h1 {
+    font-size: clamp(2.4rem, 8.3vw, 4rem);
+    max-width: 15ch;
+  }
+  .apub-intro .apub-actions a[href^="#"] {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: .84rem;
+    padding-block: 10px;
+  }
+  .apub-sheet {
+    min-height: 0;
+  }
+}
+@media (max-width: 550px) {
+  .apub-intro {
+    padding-top: 30px;
+    gap: 36px;
+  }
+  .apub-site .apub-intro h1 {
+    margin: 15px 0;
+    font-size: clamp(2rem, 9.8vw, 3.25rem);
+    max-width: 16ch;
+    letter-spacing: -.06em;
+  }
+  .apub-intro blockquote, .apub-sheet {
+    font-size: .875rem;
+  }
+  .apub-sample {
+    margin-inline: -8px;
+    padding: 20px 10px 11px;
+  }
+  .apub-sample .apub-art {
+    width: 110px;
+    right: 9px;
+    top: -10px;
+  }
+  .apub-sample .apub-caption {
+    margin: 3px 0 12px 7px;
+    font-size: .69rem;
+  }
+  .apub-sample .apub-kicker {
+    margin-left: 7px;
+    font-size: .69rem;
+  }
+  .apub-paper .apub-choices {
+    justify-content: space-between;
+    gap: 8px;
+    padding-inline: 16px;
+  }
+  .apub-paper .apub-choices label {
+    min-height: 47px;
+  }
+  .apub-sheet {
+    padding: 18px 16px 12px;
+  }
+  .apub-sender {
+    gap: 6px;
+    font-size: .81rem;
+  }
+  .apub-totals div + div {
+    padding-left: 10px;
+  }
+  .apub-intro .apub-protocols {
+    gap: 6px 12px;
+  }
+}
+@media (max-width: 380px) {
+  .apub-paper .apub-choices svg,
+  .apub-sender time {
+    display: none;
+  }
+  .apub-sample .apub-art {
+    width: 86px;
+    top: 0;
+  }
+  .apub-intro .apub-actions,
+  .apub-intro .apub-protocols {
+    gap: 8px;
+  }
+  .apub-intro .apub-protocols {
+    font-size: .7rem;
+  }
+  .apub-intro .apub-actions .apub-btn {
+    font-size: .8rem;
+    padding-inline: 10px;
+  }
 }

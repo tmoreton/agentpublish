@@ -210,6 +210,7 @@
   padding-bottom: 24px;
 }
 @media (scripting: none) {
+  .docs-prompt .apub-copy,
   .docs-agent-prompt .apub-copy,
   .apub-prompt-panel .apub-copy,
   .apub-code .apub-copy {
@@ -235,7 +236,9 @@
   background: var(--soft);
 }
 .docs-prompt blockquote {
-  margin: 5px 0 0;
+  margin: 5px 0 12px;
+  user-select: all;
+  overflow-wrap: anywhere;
   line-height: 1.6;
 }
 .docs-faq details,

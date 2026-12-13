@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, ChevronRight } from 'lucide-react'
 import { PublicShell, JsonLd } from '../../components/public-site/shell'
 import { CodeBlock, CopyButton } from '../../components/public-site/copy'
 import { ConnectPicker } from '../../components/public-site/connect'
-import { firstEmailSteps, onboardingPrompt } from '../../lib/public-site/agent-connection'
+import { firstEmailSteps, isSetupPrompt, onboardingPrompt } from '../../lib/public-site/agent-connection'
 import { directories, guideAt, guides, sectionHome } from '../../lib/public-site/registry'
 import { publicMeta, url } from '../../lib/public-site/meta'
 import type { Guide } from '../../lib/public-site/types'
@@ -97,6 +97,7 @@ const directoryLinkTitles: Record<string, string> = {
   '/integrations/rest-api': 'HTTP / REST',
   '/use-cases/agent-notifications': 'Agent notifications',
   '/use-cases/task-completion': 'Task completion',
+  '/use-cases/email-replies': 'Email replies',
   '/use-cases/daily-digests': 'Daily digests',
   '/use-cases/client-reporting': 'Client reports',
   '/use-cases/team-updates': 'Team updates',
@@ -152,7 +153,9 @@ function GuideSections({ guide }: { guide: Guide }) {
         <figure className="docs-prompt">
           <figcaption>Example prompt for your agent</figcaption>
           <blockquote>{section.prompt}</blockquote>
-          {section.prompt === onboardingPrompt && <CopyButton value={section.prompt} label="Copy setup prompt" setup />}
+          {isSetupPrompt(section.prompt)
+            ? <CopyButton value={section.prompt} label="Copy setup prompt" setup />
+            : <CopyButton value={section.prompt} label="Copy prompt" />}
         </figure>
       )}
       {!!section.links?.length && (

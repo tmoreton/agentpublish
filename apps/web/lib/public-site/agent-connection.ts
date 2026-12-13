@@ -115,7 +115,18 @@ export const personalReportSteps: Guide['sections'] = [
   },
 ]
 
-export const onboardingPrompt = 'Follow ' + origin + '/agents.md to email me a Markdown report. Use my existing connection or ask for my email address to set one up. After sending, tell me whether it was delivered.'
+const instructions = 'Follow ' + origin + '/agents.md'
+
+export function reportPrompt(task: string) {
+  return instructions + '. Use my connection or ask for my email and show me the browser approval link. ' +
+    task + ' Leave out secrets and private data. Check the delivery receipt.'
+}
+
+export function isSetupPrompt(prompt: string) {
+  return prompt.startsWith(instructions)
+}
+
+export const onboardingPrompt = instructions + ' to email me a Markdown report. Use my existing connection or ask for my email address to set one up. After sending, tell me whether it was delivered.'
 
 export const firstEmailSteps = [
   'Give your agent the email address where you want to receive reports.',

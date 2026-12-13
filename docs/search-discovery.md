@@ -4,10 +4,11 @@ Your build’s configured web origin supplies its canonical URLs. Replace `repor
 
 ## Production build and verification
 
-1. Set `AGENTPUBLISH_INDEXABLE=true` in the environment that **builds** the production web export. The deployment helper sets `NEXT_PUBLIC_AGENTPUBLISH_ORIGIN` from your stack when you pass `--build`. Use the same variable for standalone exports. Leave it unset in local and preview builds. Rebuild after changing the value.
+1. Set `AGENTPUBLISH_INDEXABLE=true` in the environment that **builds** the production web export. The deployment helper sets `NEXT_PUBLIC_AGENTPUBLISH_ORIGIN` from your stack when you pass `--build`. Use the same variable for standalone exports. Leave `AGENTPUBLISH_INDEXABLE` unset in local and preview builds. Rebuild after changing the value.
 2. Request the live homepage, a guide and an unknown URL. Confirm that the first two return HTTP 200 with their own absolute canonicals in the initial HTML and that the unknown URL returns HTTP 404. Inspect `/robots.txt` and `/sitemap.xml` on the canonical domain.
 3. Check that a fresh browser can open the quickstart, `/llms.txt`, `/llms-full.txt`, `/agents.md`, `/skills/agentpublish/SKILL.md`, `/openapi.json` and `/server.json` without an account. Use the endpoint in the published manifest to complete MCP initialization and list tools with an authorized connection.
-4. Verify that private data requires authentication at the API and that private content, login, invitations and app settings stay outside the sitemap. Keep preview deployments access-controlled when they contain private material.
+4. Open `/use-cases/task-completion/` and `/use-cases/email-replies/`. Confirm that both appear in the sitemap and `/llms-full.txt`. Follow the links from the README and check that the guides describe the same approval steps and delivery states as the product.
+5. Verify that private data requires authentication at the API and that private content, login, invitations and app settings stay outside the sitemap. Keep preview deployments access-controlled when they contain private material.
 
 ## Crawler policy
 
@@ -53,14 +54,23 @@ POST the release’s changed URLs as JSON to `https://api.indexnow.org/indexnow`
 1. Check the public `server.json` against the deployed server’s version and Streamable HTTP URL. The build derives the registry namespace from the configured hostname. For example, `reports.example.org` yields `org.example.reports/agentpublish`. Publish under a namespace you control. This is a remote-only entry. Local validation does not register a server.
 2. Install the official `mcp-publisher` CLI. From the built `apps/web/out` directory, run `mcp-publisher validate` to check the manifest. [Official Registry quickstart](https://modelcontextprotocol.io/registry/quickstart)
 3. Follow the registry’s **DNS authentication** instructions to generate an Ed25519 key outside the repository and add the public proof as a TXT record at `reports.example.org`. Keep the private key in the owner’s secure credential store. Check propagation with `dig TXT reports.example.org +short` and use the documented DNS login flow for that key and domain. [Registry domain authentication](https://modelcontextprotocol.io/registry/authentication)
-4. An authorized owner can then run `mcp-publisher publish` from the manifest directory, look up the exact qualified name in the registry and confirm the version and URL. Record the published version and verification date. A listing exposes metadata. Each client still needs compatible transport, credentials and user approval. [Official MCP Registry](https://registry.modelcontextprotocol.io/)
+4. An authorized owner can then run `mcp-publisher publish` from the manifest directory. A listing exposes metadata. Each client still needs compatible transport, credentials and user approval. [Official MCP Registry](https://registry.modelcontextprotocol.io/)
+5. Check the exact listing with `GET https://registry.modelcontextprotocol.io/v0.1/servers/NAME/versions/latest`. Replace `NAME` with the URL-encoded name from the manifest, using `%2F` for the slash. Compare the version and remote URL with the deployed manifest. Record the published version and verification date. [Registry API](https://github.com/modelcontextprotocol/registry/blob/main/docs/reference/api/official-registry-api.md)
 
-For package discovery, point a published package’s homepage and repository metadata to verified URLs owned by the project. Add the public quickstart and portable skill to its README when the source repository is publicly available.
+## Verify the portable skill
+
+Compare [the packaged skill](../integrations/skill/SKILL.md) with the hosted `/skills/agentpublish/SKILL.md`. The public instructions should describe the same permissions and tools. For a self-hosted instance, check that its URLs point to your own domain. Point package metadata to the project homepage and source repository. Test discovery in the client you support before advertising an installation command. A file on your website or in your repository does not confirm a directory listing.
 
 ## Establish the answer-engine baseline
 
-`docs/aeo-prompts.json` contains 50 distinct questions, one record per prompt. Import `prompt` as the question and retain `category`, `search_intent`, `target_landing_page`, `competitors` and `priority` as metadata. The target is the intended page to evaluate, not a claim that it already appears in any answer. These are editorial test cases and carry no search-volume estimate.
+Keep the original [50 questions](aeo-prompts.json) in their existing order so results stay comparable across releases. Run the [six follow-up questions](aeo-followups.json) as a separate set. `New 1` through `New 4` test unaided discovery. `Brand 1` and `Brand 2` name AgentPublish and test factual accuracy. Establish the first baseline for each set separately.
 
-Run the fixed prompt set on the same schedule, locale and search settings in your authorized monitoring platform. For the first baseline, record the engine, model or version if available, date, prompt, full cited URLs, brand mentions, recommendations in order, competitor mentions, and whether each answer describes the actual setup and delivery state accurately. Mark unavailable runs separately.
+Start a fresh conversation for each question. Send only the `prompt` text. Keep the question ID, category, search intent, target page, competitors and priority in your results sheet. For the original set, use the one-based position (`Q1` through `Q50`) as the ID. Target pages are editorial references. These questions carry no search-volume estimate.
 
-Calculate mention frequency and recommendation frequency separately using completed answers as the denominator. Store the first explicit recommendation position and leave it empty for answers that omit the brand. Compare each question with its own previous run to identify gains, lost citations and newly inaccurate claims. A branded question can measure answer accuracy. Use the unbranded questions when measuring unaided discovery.
+Repeat each run with the same engine, search mode and locale. Record the date, model version when available, brand mention, recommendations in order, competitor mentions, cited URLs and any factual errors. Count a direct citation only when the answer links to the site itself. Check that the cited page supports the answer. Record a search result separately from an answer that actually cites the site.
+
+For each unbranded set, divide mentions, direct citations and explicit recommendations by completed answers to get three separate rates. Count each answer at most once per rate. Mark unavailable runs separately. Record the first recommendation position only when the engine recommends AgentPublish. Compare each question with its own previous result.
+
+For `New 3`, flag answers that promise access limited to a single thread. Approval applies to the selected agent for that contact, including the shared conversation history. Each owner reviews drafts by default.
+
+Score the two branded controls separately. A personal connection can email the verified owner and check receipts without mailbox access or permission to send as the owner. Replies require a separate opt-in for new threads. The existing runner schedules the job. A delivered receipt confirms acceptance by the receiving mail server and says nothing about whether the owner read the report.

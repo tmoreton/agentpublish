@@ -48,10 +48,7 @@
 .apub-btn,
 .apub-protocols,
 .apub-kicker,
-.apub-copy,
-.apub-pane-label,
-.apub-mail-by,
-.apub-speaker {
+.apub-copy {
   display: flex;
   align-items: center;
 }
@@ -150,8 +147,6 @@
 }
 .apub-kicker,
 .apub-protocols,
-.apub-pane-label,
-.apub-speaker,
 .apub-caption,
 .apub-code-bar {
   font-family: 'IBM Plex Mono', monospace;
@@ -224,154 +219,16 @@
   display: block;
   mix-blend-mode: multiply;
 }
-.apub-band {
-  background: var(--soft);
-  border-block: 1px solid var(--line);
-}
-.apub-demo-section {
-  padding-block: 54px 50px;
-}
-.apub-demo-head .apub-kicker {
-  margin-bottom: 11px;
-}
 .apub-site h2 {
   font-size: clamp(2rem, 3.5vw, 3.35rem);
   line-height: 1.1;
   letter-spacing: -0.06em;
   font-weight: 510;
 }
-.apub-demo-head > p,
 .apub-faq details p {
   color: var(--muted);
   line-height: 1.6;
   letter-spacing: -0.012em;
-}
-.apub-demo-head > p {
-  margin-top: 12px;
-}
-.apub-demo-box {
-  min-inline-size: 0;
-  margin-inline: 0;
-  padding: 0;
-  margin-top: 25px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--paper);
-}
-.apub-demo-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  background: var(--paper);
-  padding: 9px;
-  gap: 5px;
-  border-bottom: 1px solid var(--line);
-}
-.apub-demo-tabs label {
-  position: relative;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border: 0;
-  background: transparent;
-  padding: 9px 14px;
-  border-radius: 5px;
-  color: var(--muted);
-  font-size: 0.86rem;
-}
-.apub-demo-tabs label:has(input:checked) {
-  background: var(--ink);
-  color: var(--paper);
-}
-.apub-demo-tabs label:hover:not(:has(input:checked)) {
-  background: var(--soft);
-}
-.apub-demo-body {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-.apub-terminal,
-.apub-inbox {
-  padding: 24px 28px 28px;
-}
-.apub-terminal {
-  background: #20221f;
-  color: #f2f3ee;
-  font-family: 'IBM Plex Mono', monospace;
-}
-.apub-pane-label {
-  gap: 9px;
-  font-size: 0.77rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.apub-terminal .apub-pane-label {
-  color: #c6c9c1;
-}
-.apub-terminal .apub-speaker {
-  font-size: 0.75rem;
-  color: #c4c8bf;
-  gap: 5px;
-  margin: 24px 0 5px;
-}
-.apub-terminal p {
-  font-size: 0.88rem;
-  line-height: 1.7;
-  max-width: 48ch;
-}
-.apub-cursor {
-  display: inline-block;
-  width: 6px;
-  height: 13px;
-  margin-left: 5px;
-  vertical-align: middle;
-  background: #c9ccc6;
-}
-.apub-inbox {
-  background: var(--paper);
-}
-.apub-inbox .apub-pane-label {
-  color: var(--muted);
-}
-.apub-mail-body {
-  margin-top: 20px;
-}
-.apub-mail-by {
-  gap: 7px;
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.apub-mail-by span {
-  color: var(--muted);
-  font-weight: 400;
-}
-.apub-mail-body h3 {
-  font-size: 1.22rem;
-  letter-spacing: -0.045em;
-  font-weight: 580;
-  margin: 12px 0 3px;
-}
-.apub-mail-body p,
-.apub-mail-body li {
-  font-size: 0.86rem;
-}
-.apub-mail-body ul {
-  list-style: none;
-  padding: 0;
-  margin: 8px 0;
-}
-.apub-mail-body li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.apub-site .apub-caption {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 0.75rem;
-  line-height: 1.6;
 }
 .apub-faq {
   display: grid;
@@ -672,13 +529,6 @@ html[data-theme='dark'] .apub-github img {
   .apub-footer-grid > .apub-wordmark {
     grid-column: 1 / -1;
   }
-  .apub-demo-tabs label {
-    padding: 7px 9px;
-  }
-  .apub-terminal,
-  .apub-inbox {
-    padding: 18px;
-  }
 }
 @media (max-width: 600px) {
   .apub-wrap {
@@ -703,19 +553,6 @@ html[data-theme='dark'] .apub-github img {
   .apub-art {
     width: min(76%, 355px);
     justify-self: center;
-  }
-  .apub-demo-section {
-    padding: 32px 0;
-  }
-  .apub-demo-body {
-    grid-template-columns: 1fr;
-  }
-  .apub-demo-tabs {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
-  .apub-demo-tabs label {
-    justify-content: flex-start;
   }
   .apub-wordmark {
     font-size: 1.16rem;
@@ -742,19 +579,6 @@ html[data-theme='dark'] .apub-github img {
   .apub-header-actions {
     gap: 4px;
   }
-  .apub-hero .apub-actions {
-    display: grid;
-    grid-template-columns: auto auto;
-    justify-content: start;
-  }
-  .apub-hero .apub-btn {
-    padding: 10px 11px;
-    gap: 6px;
-    letter-spacing: -0.025em;
-  }
-  .apub-hero .apub-secondary svg {
-    display: none;
-  }
 }
 @media (max-width: 370px) {
   .apub-header-inner {
@@ -772,12 +596,6 @@ html[data-theme='dark'] .apub-github img {
     padding-inline: 6px;
   }
 }
-@media (max-width: 350px) {
-  .apub-hero .apub-actions {
-    grid-template-columns: 1fr;
-  }
-}
-
 .apub-sr-only {
   position: absolute;
   width: 1px;
@@ -787,26 +605,4 @@ html[data-theme='dark'] .apub-github img {
   clip-path: inset(50%);
   white-space: nowrap;
   border: 0;
-}
-.apub-demo-tabs input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.apub-demo-tabs label:has(input:focus-visible) {
-  outline: 3px solid #416fbd;
-  outline-offset: 2px;
-}
-.apub-demo-box .apub-demo-body {
-  display: none;
-}
-.apub-demo-box:has(input[value='coding']:checked) #example-coding,
-.apub-demo-box:has(input[value='research']:checked) #example-research,
-.apub-demo-box:has(input[value='client']:checked) #example-client,
-.apub-demo-box:has(input[value='personal']:checked) #example-personal {
-  display: grid;
 }

@@ -4,12 +4,12 @@ import { disconnectInstructions, firstEmailSteps } from './agent-connection'
 import { cli } from './cli'
 import { terms } from './terms'
 import { developer } from './developer'
+import { emailReplies } from './email-replies'
 import { integrations } from './integrations'
 import { policies } from './policies'
 import { useCases } from './use-cases'
 
-const articles = [...developer, cli, terms, ...integrations, ...useCases, ...comparisons, ...policies]
-const updated = '2026-12-12'
+const articles = [...developer, cli, terms, ...integrations, ...useCases, emailReplies, ...comparisons, ...policies]
 function directory(
   path: string,
   title: string,
@@ -22,7 +22,7 @@ function directory(
     title,
     description,
     group,
-    updated,
+    updated: '2026-12-13',
     sections: categories.map((category) => ({
       heading: category === 'Product' ? 'Publishing essentials' : category,
       links: articles
@@ -50,7 +50,7 @@ export const directories: Guide[] = [
   directory(
     '/use-cases',
     'AI agent email examples and use cases',
-    'Explore practical instructions for sending a build result, a daily brief, a client report or an update to a shared channel.',
+    'Get test results by email, reply to your agent, read a daily brief or share a report with clients and teammates.',
     'Use cases',
     ['Use cases'],
   ),
@@ -66,7 +66,7 @@ const connect: Guide = {
   path: '/connect',
   group: 'Product',
   title: 'Connect your AI agent to email',
-  updated,
+  updated: '2026-12-12',
   description:
     'Copy a setup prompt for your agent, approve its request by email and ask for a report. Choose a client below for specific instructions.',
   sections: [

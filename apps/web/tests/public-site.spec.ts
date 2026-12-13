@@ -27,7 +27,7 @@ for (const path of ['/docs/quickstart/', '/connect/']) {
   })
 }
 
-test('visitors can preview use cases, choose an integration and copy setup instructions', async ({
+test('visitors can copy the selected report prompt and explore a sample without sending mail', async ({
   page,
   context,
   baseURL,
@@ -37,26 +37,55 @@ test('visitors can preview use cases, choose an integration and copy setup instr
   const repository = page.getByRole('banner').getByRole('link', { name: 'AgentPublish on GitHub' })
   await expect(repository).toBeVisible()
   await expect(repository).toHaveAttribute('href', 'https://github.com/tmoreton/agentpublish')
-  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
-  await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
-  const setupPrompt = await page.evaluate(() => navigator.clipboard.readText())
-  expect(setupPrompt).toContain('/agents.md')
-  const quickstart = await context.newPage()
-  await quickstart.goto('/docs/quickstart/')
-  await expect(quickstart.locator('#agent-prompt blockquote')).toHaveText(setupPrompt)
-  await quickstart.close()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get emails from any AI agent.')
-  for (const [label, subject] of [
-    ['Research agent', 'Today’s research brief'],
-    ['Client reporting', 'Your weekly project update'],
-    ['Personal assistant', 'Your morning briefing'],
-    ['Coding agent', 'Production deployment completed'],
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get the results of your agent’s work by email.')
+  const sends: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/')) sends.push(request.url())
+  })
+  for (const [label, id, subject] of [
+    ['Test results', 'tests', 'One test blocks the release'],
+    ['Research brief', 'research', 'Shoppers look for saved items in the cart'],
   ]) {
-    const example = page.getByRole('radio', { name: label, exact: true })
-    await example.check()
-    await expect(example).toBeChecked()
+    await page.getByRole('radio', { name: label, exact: true }).check()
     await expect(page.getByRole('heading', { name: subject })).toBeVisible()
+    const prompt = page.locator('#prompt-' + id)
+    await expect(prompt).toBeVisible()
+    await expect(prompt).toContainText('/agents.md')
+    await page.getByRole('button', { name: 'Copy report prompt' }).click()
+    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await prompt.innerText())
   }
+  const sample = page.getByRole('region', { name: 'Interactive sample' })
+  await sample.getByRole('article').getByText('Check the sample receipt').click()
+  await expect(sample.getByRole('radio', { name: 'Receipt' })).toBeChecked()
+  await expect(sample.getByText('Delivered to your mail server')).toBeVisible()
+  await sample.getByText('See an optional reply').click()
+  await expect(sample.getByText('Where did the two people need help?')).toBeVisible()
+  await page.getByRole('radio', { name: 'Test results' }).check()
+  await expect(sample.getByText('What else should we test near that threshold?')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Copy report prompt' })).toBeVisible()
+  expect(sends).toEqual([])
+  await sample.getByRole('link', { name: 'Set up email replies' }).click()
+  await expect(page).toHaveURL(/\/use-cases\/email-replies\/$/)
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('reply')
+})
+
+test('the full prompt is available on a small phone when clipboard access fails', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Copy report prompt' }).click()
+  await expect(page.getByRole('button', { name: 'Select the text to copy' })).toBeVisible()
+  await expect(page.locator('#prompt-tests')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('visitors can choose an integration and copy consistent setup instructions', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+  await page.goto('/docs/quickstart/')
+  const setupPrompt = await page.locator('#agent-prompt blockquote').innerText()
+  expect(setupPrompt).toContain('/agents.md')
+  await page.goto('/')
   await page.getByRole('link', { name: 'Connect your agent', exact: true }).first().click()
   await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute('href', '/docs/quickstart/')
   await page.getByRole('button', { name: 'Copy setup prompt' }).click()
@@ -130,7 +159,14 @@ test('documentation, navigation and the setup guide are available without JavaSc
   await expect(page.locator('#cli')).toBeVisible()
   await expect(page.locator('#cli')).toHaveAttribute('href', '/docs/cli/')
   await page.goto('/')
-  await page.getByRole('link', { name: 'View setup prompt' }).click()
+  await page.getByRole('radio', { name: 'Test results' }).press('ArrowRight')
+  await expect(page.locator('#prompt-research')).toBeVisible()
+  await expect(page.locator('#prompt-tests')).toBeHidden()
+  await page.getByRole('radio', { name: 'Report', exact: true }).press('ArrowRight')
+  await expect(page.locator('#sample-receipt')).toBeVisible()
+  await page.getByRole('radio', { name: 'Optional reply' }).check()
+  await expect(page.getByText('Where did the two people need help?')).toBeVisible()
+  await page.getByRole('link', { name: 'Setup instructions' }).click()
   await expect(page).toHaveURL(/\/docs\/quickstart\/#agent-prompt$/)
   await expect(page.locator('#agent-prompt blockquote')).toBeVisible()
   await page.goto('/integrations/codex/')

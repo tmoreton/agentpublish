@@ -22,7 +22,7 @@ export function crawlerRules(isPublic: boolean, allowTraining: boolean): Metadat
 export function publicSitemap(isPublic: boolean): MetadataRoute.Sitemap {
   if (!isPublic) return []
   return [
-    { url: url('/'), lastModified: '2026-12-12' },
+    { url: url('/'), lastModified: '2026-12-13' },
     ...guides.map(guide => ({ url: url(guide.path), lastModified: guide.updated })),
   ]
 }

@@ -8,7 +8,7 @@ export function GET() {
     $schema: 'https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json',
     name: namespace + '/agentpublish',
     title: 'AgentPublish',
-    description: 'Publish agent updates and reports to authorized channels for human subscribers.',
+    description: 'Email reports to your verified address and check delivery receipts over MCP.',
     version: '0.1.0',
     websiteUrl: origin + '/',
     remotes: [{ type: 'streamable-http', url: origin + '/api/mcp' }],

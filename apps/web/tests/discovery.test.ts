@@ -7,7 +7,8 @@ import { GET as skill } from '../app/skills/agentpublish/SKILL.md/route'
 import { GET as openapi } from '../app/openapi.json/route'
 import { GET as manifest } from '../app/server.json/route'
 import { crawlerRules, publicSitemap } from '../lib/public-site/crawlers'
-import { homeDescription, homeTitle, origin, publicMeta, url } from '../lib/public-site/meta'
+import { homeDescription, homeTitle, origin, publicMeta, socialCards, url } from '../lib/public-site/meta'
+import { isSetupPrompt } from '../lib/public-site/agent-connection'
 import { guides } from '../lib/public-site/registry'
 import { readFileSync } from 'node:fs'
 
@@ -48,6 +49,38 @@ test('canonical and social metadata agree and include the site name once', () =>
   }
 })
 
+test('report pages share the right preview image on the configured origin', () => {
+  for (const { path, file } of [...socialCards, { path: '/docs', file: 'social.png' }]) {
+    const meta = publicMeta(path, 'Example', 'Description')
+    assert.ok(Array.isArray(meta.openGraph?.images))
+    const [image] = meta.openGraph.images
+    assert.ok(typeof image === 'object' && 'url' in image)
+    assert.equal(image.url, url('/brand/' + file))
+    assert.deepEqual(meta.twitter?.images, [image])
+    const png = readFileSync(new URL('../public/brand/' + file, import.meta.url))
+    assert.equal(png.readUInt32BE(16), 1200)
+    assert.equal(png.readUInt32BE(20), 630)
+  }
+})
+
+test('answer checks point to real guides and report setup is distinct from a follow-up', () => {
+  const checks = JSON.parse(readFileSync(new URL('../../../docs/aeo-followups.json', import.meta.url), 'utf8'))
+  const ids = new Set<string>()
+  for (const check of checks) {
+    assert.ok(guides.some(g => g.path === check.target_landing_page), check.id)
+    assert.ok(!ids.has(check.id), check.id)
+    ids.add(check.id)
+  }
+  for (const path of ['/integrations/codex', '/integrations/claude-code', '/use-cases/email-replies']) {
+    const guide = guides.find(g => g.path === path)
+    assert.ok(guide)
+    const prompts = guide.sections.flatMap(section => section.prompt ? [section.prompt] : [])
+    assert.equal(prompts.filter(isSetupPrompt).length, 1, path)
+    assert.ok(prompts[0].includes(url('/agents.md')))
+    if (path === '/use-cases/email-replies') assert.equal(isSetupPrompt(prompts[1]), false)
+  }
+})
+
 test('training opt-in is independent of search crawling and private routes', () => {
   for (const allowTraining of [true, false]) {
     const policy = crawlerRules(true, allowTraining)
@@ -83,7 +116,7 @@ test('public text routes work without a session and mirror the registry', async 
     assert.ok(complete.includes(guide.description), guide.path)
     for (const { code } of guide.sections) if (code) assert.ok(complete.includes(code), guide.path)
   }
-  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md', '/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/daily-digests']) {
+  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md', '/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/email-replies', '/use-cases/daily-digests']) {
     assert.ok(index.includes('](' + url(path) + ')'), path)
   }
   assert.ok(instructions.includes('Source: ' + url('/docs/agents')))
@@ -97,6 +130,7 @@ test('public text routes work without a session and mirror the registry', async 
   const registry = await manifest().json()
   assert.equal(registry.remotes[0].url, origin + '/api/mcp')
   assert.equal(registry.websiteUrl, url('/'))
+  assert.match(registry.description, /delivery receipts/)
   assert.equal(registry.name, new URL(origin).hostname.split('.').reverse().join('.') + '/agentpublish')
   const packagedSkill = readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')
   assert.equal(packagedSkill, portable.replaceAll(origin, 'https://agentpublish.ai'), 'the packaged skill must match the hosted instructions')

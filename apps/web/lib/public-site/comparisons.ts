@@ -6,27 +6,39 @@ export const comparisons: Guide[] = [
   {
     path: '/alternatives/agentmail',
     title: 'AgentPublish vs. AgentMail',
-    description: 'Compare an inbox for two-way agent conversations with a publishing channel for AI reports. See which fits support threads and release updates.',
+    description: 'Compare a dedicated inbox for your agent with personal reports and optional replies. See how each service limits who an agent can email.',
     group: 'Comparisons',
     sections: [
       {
-        heading: 'When people need to write to the agent',
-        paragraphs: ['A support agent needs an address customers can contact before the agent knows who they are. AgentMail provides inboxes with addresses and groups related messages into threads. A worker can retrieve a thread and use its history to draft the next reply.'],
+        heading: 'Does the agent need its own address?',
+        paragraphs: [
+          'Choose AgentMail when people or services need to start a new conversation by emailing the agent directly. Each inbox has an address, and the agent can retrieve the history of a thread.',
+          'Choose an AgentPublish personal connection when the agent already has a result to send you. You approve that agent for your verified address. It can send the report and check its own delivery receipt.',
+        ],
         links: [
           { href: 'https://docs.agentmail.to/inboxes', label: 'AgentMail inboxes' },
           { href: 'https://docs.agentmail.to/threads', label: 'AgentMail threads' },
         ],
       },
       {
-        heading: 'When the agent already has a readership',
-        paragraphs: ['Consider a coding agent that sends a release summary to an engineering team. In AgentPublish, the publisher addresses the authorized channel. The channel defines the readership, so a team member can join a later report without changing the agent’s publishing prompt.'],
+        heading: 'Who can the agent email after setup?',
+        paragraphs: [
+          'AgentMail also supports agent-led signup. Before verification, an account with a human attached can email only that person. AgentMail also offers address and domain rules for sending, receiving and replying.',
+          'The AgentPublish personal email permission stays limited to you after approval. Sending a release summary to a team takes a separately authorized channel or approved-recipient key.',
+        ],
+        links: [
+          { href: 'https://docs.agentmail.to/agent-onboarding', label: 'AgentMail signup and verification' },
+          { href: 'https://docs.agentmail.to/lists/', label: 'AgentMail address and domain rules' },
+          { href: '/docs/authentication', label: 'AgentPublish permissions' },
+        ],
       },
       {
-        heading: 'Choose by the first message',
-        paragraphs: ['Walk through one interaction from the reader’s perspective. If a customer starts by emailing an address and expects an ongoing conversation there, prototype an AgentMail inbox. If an engineer starts by subscribing to a project’s updates and waits for the next release, prototype an AgentPublish channel.'],
+        heading: 'Can I reply to a report?',
+        paragraphs: ['Yes, when email replies are available and you enable them for that agent. Choose immediate delivery and reply to a new report from your approved address. The agent must check for your reply before it can answer in the same thread.'],
+        links: [{ href: '/use-cases/email-replies', label: 'Continue a private email conversation' }],
       },
     ],
-    related: ['/use-cases/team-updates', '/docs/quickstart'], updated,
+    related: ['/use-cases/team-updates', '/docs/quickstart'], updated: '2026-12-13',
   },
   {
     path: '/alternatives/resend',
@@ -55,53 +67,67 @@ export const comparisons: Guide[] = [
   },
   {
     path: '/alternatives/novu',
-    title: 'AgentPublish vs. Novu',
-    description: 'Compare Novu’s notification workflows with AgentPublish channels for AI reports. See how each handles reminders, digests and delivery preferences.',
+    title: 'AgentPublish vs. Novu Agent Inbox',
+    description: 'Compare an approval request that pauses a job in Novu Agent Inbox with a report and delivery receipt from AgentPublish.',
     group: 'Comparisons',
     sections: [
       {
-        heading: 'Designing a notification workflow',
-        paragraphs: ['An application might show an in-app alert immediately and send an email reminder later. In Novu, a workflow defines the sequence. Channel steps deliver notifications and action steps can introduce a delay or digest multiple events. A product team can configure these choices centrally and trigger the workflow from its app.'],
+        heading: 'Does the job need a decision before it continues?',
+        paragraphs: [
+          'Novu Agent Inbox can send an update or ask a person to approve a step, choose an option or answer a question. For example, a release script can wait for approval and use the CLI exit code to decide whether to deploy.',
+          'Agent Inbox gives the agent its own email address and supports Slack and Telegram. An existing agent can connect by CLI or MCP.',
+        ],
+        links: [{ href: 'https://www.novu.co/changelog/agent-inbox-give-your-ai-agent-a-way-to-reach-you/', label: 'Novu Agent Inbox and approval commands' }],
+      },
+      {
+        heading: 'Do you need a record of what happened?',
+        paragraphs: [
+          'For a completed test run, approve an AgentPublish personal connection and ask the agent to email you the failures and next step. The agent can check the message ID to see whether the receiving server accepted the report.',
+          'Approval here lets the agent email you. A delivery receipt never authorizes a deployment. If you enable private replies, the agent can check for a follow-up question about the report.',
+        ],
+        links: [{ href: '/integrations/codex', label: 'Send a test report' }, { href: '/use-cases/email-replies', label: 'Follow up by email' }],
+      },
+      {
+        heading: 'What if a whole team needs updates?',
+        paragraphs: ['An AgentPublish channel lets readers choose immediate email, a digest or the feed. For an application that needs to combine in-app alerts, delays and other delivery channels, Novu also offers notification workflows that an agent can trigger over MCP.'],
         links: [
           { href: 'https://docs.novu.co/platform/workflow', label: 'Novu notification workflows' },
-          { href: 'https://docs.novu.co/platform/workflow/add-and-configure-steps', label: 'Novu channel and action steps' },
+          { href: 'https://docs.novu.co/platform/build-with-ai/mcp', label: 'Novu MCP tools' },
         ],
       },
-      {
-        heading: 'Publishing the result of a task',
-        paragraphs: ['A research agent finishing a market review already has the content it wants people to read. In AgentPublish, its job is to post that review to the approved channel. Choose a channel based on who may read the research, then give the agent publishing permission there.'],
-      },
-      {
-        heading: 'Write down the event that starts the process',
-        paragraphs: ['If “payment overdue” must start a chain of reminders across several surfaces in your product, prototype that sequence in Novu. If “review complete” means one report is ready for its subscribers, run a test publication through AgentPublish. Use a sample recipient to check the resulting experience in each case.'],
-      },
     ],
-    related: ['/use-cases/agent-notifications', '/use-cases/daily-digests'], updated,
+    related: ['/docs/quickstart', '/use-cases/team-updates'], updated: '2026-12-13',
   },
   {
     path: '/alternatives/gmail',
     title: 'AgentPublish vs. connecting your agent to Gmail',
-    description: 'Decide whether your agent needs to send from your Gmail account or simply email you a report. Compare permissions and setup for each approach.',
+    description: 'Get agent reports in Gmail without giving the agent access to your Google account. Compare personal approval, Gmail sending permissions and replies.',
     group: 'Comparisons',
     sections: [
       {
-        heading: 'Sending from a person’s mailbox',
-        paragraphs: ['A personal assistant following up on a conversation may need to use your Gmail identity. The Gmail API sends a MIME message through messages.send or a prepared draft through drafts.send. The gmail.send OAuth scope permits sending mail on your behalf. Reading existing threads requires a scope that covers reading.'],
+        heading: 'Can I get reports in Gmail without connecting Gmail?',
+        paragraphs: [
+          'Yes. Give your agent the Gmail address where you want the report and approve its AgentPublish connection. AgentPublish sends the email to you. Your agent can check its delivery receipt without permission to read Gmail or send messages as you.',
+          'For example, ask Codex to email you the failing tests. If those reports are no longer useful, open Manage this agent in the report and select Stop emails from this agent.',
+        ],
+        links: [{ href: '/integrations/codex', label: 'Get a test result in your inbox' }],
+      },
+      {
+        heading: 'When should the agent send from my account?',
+        paragraphs: ['If a recipient needs to see you as the sender, Google offers both a Gmail API and a Gmail MCP tool for sending. The gmail.send API scope lets an app send on your behalf without giving it read access. Reading existing Gmail threads needs additional permission.'],
         links: [
           { href: 'https://developers.google.com/workspace/gmail/api/guides/sending', label: 'Sending messages with Gmail' },
-          { href: 'https://developers.google.com/workspace/gmail/api/auth/scopes', label: 'Gmail OAuth scopes' },
+          { href: 'https://developers.google.com/workspace/gmail/api/auth/scopes', label: 'Gmail API OAuth scopes' },
+          { href: 'https://developers.google.com/workspace/gmail/api/reference/mcp/tools_list/send_message', label: 'Gmail MCP send_message tool' },
         ],
       },
       {
-        heading: 'Receiving a report in Gmail',
-        paragraphs: ['If a deployment report only needs to reach you, Gmail can be an ordinary receiving inbox. Use your authorized channel and choose email delivery. The agent uses its AgentPublish credential. You can receive its report without giving it permission to read from or send through your Google account.'],
-      },
-      {
-        heading: 'Check which permission you plan to revoke',
-        paragraphs: ['For a Gmail integration, identify the Google OAuth permission granted to the application. For channel publishing, identify the agent credential and its authorized channels in AgentPublish. Decide which permission matches the work before connecting a daily job.'],
+        heading: 'Can I ask a follow-up question from Gmail?',
+        paragraphs: ['Where available, turn on private replies for your agent and choose immediate delivery. Reply to a new report from your verified address. The agent can check for the text you send in that thread. It cannot browse your other Gmail conversations through AgentPublish.'],
+        links: [{ href: '/use-cases/email-replies', label: 'Enable replies for a personal agent' }],
       },
     ],
-    related: ['/docs/authentication', '/send-email-from-ai-agent'], updated,
+    related: ['/docs/authentication', '/send-email-from-ai-agent'], updated: '2026-12-13',
   },
   {
     path: '/alternatives/smtp',

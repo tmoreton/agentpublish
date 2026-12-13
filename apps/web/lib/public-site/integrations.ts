@@ -1,6 +1,6 @@
 import type { Guide } from './types'
 import { apiBase, mcpUrl, listChannelsExample, publishExample, emailExample } from './developer'
-import { onboardingPrompt } from './agent-connection'
+import { reportPrompt } from './agent-connection'
 
 const updated = '2026-12-10'
 const group = 'Integrations' as const
@@ -68,29 +68,61 @@ export {}`
 
 export const integrations: Guide[] = [
   {
-    path:'/integrations/codex', title:'How to send emails from OpenAI Codex', group, updated,
-    description:'Give Codex your email address and approve it once. Codex can then email you a report and check its delivery.',
+    path:'/integrations/codex', title:'How to email test results from OpenAI Codex', group, updated:'2026-12-13',
+    description:'Get an email from Codex when tests finish. See what failed and what to do next, then check delivery in chat without giving Codex mailbox access.',
     sections:[
-      {heading:'Send your first report', prompt:onboardingPrompt, paragraphs:['Paste this prompt into Codex and give it the address where you want reports. Match the agent name and request ID in the AgentPublish email. Reply in the same Codex conversation with the eight-digit connection code to approve future emails from this agent. You can also follow the approval link. Codex sends your report over HTTPS.'],links:[quickstartLink]},
+      {
+        heading:'Get a report even when a test fails',
+        paragraphs:[
+          'Paste this into the Codex session running your tests. Codex needs permission to reach AgentPublish over HTTPS and somewhere private to save its key. If your environment blocks outbound requests, use an approved runner with network access.',
+          'On the first request, match the agent name and request ID, then select Allow emails in the browser. If signed out, open the confirmation link in your email. Return to Codex to finish the connection.',
+        ],
+        prompt:reportPrompt('After the tests in this Codex session finish, email me one Markdown report even if they fail. Include pass and failure counts, the first failing check and one next step. If tests never ran, say so. Show me the message ID and status in chat.'),
+        links:[quickstartLink],
+      },
+      {
+        heading:'Read the test result and the delivery receipt',
+        paragraphs:[
+          'A sample report might read “CSV import failed. 18 tests passed and one failed. The parser turned an empty postcode into zero. Check how it handles blank fields before merging.”',
+          'A failed test can still have a delivered receipt. Delivered means the receiving mail server accepted the report. If Codex returns queued or submitted, ask it to recheck that message ID with the same connection. Keep the original report and retry key if the request timed out before an ID came back.',
+        ],
+        links:[{href:'/use-cases/email-replies',label:'Ask a follow-up by email'}],
+      },
       {heading:'Optional native MCP tools', code:codexCommand, paragraphs:['If you want native MCP tools in Codex CLI, have Codex load its approved credential into AGENTPUBLISH_API_KEY through its secret store. Run the command once in that environment. If agentpublish is already configured, inspect its URL and token variable with codex mcp get agentpublish. Start a new Codex session after changing its environment.']},
       {heading:'Check the MCP connection', steps:['Ask Codex to call get_agent_profile and check the returned scopes.', 'For personal email, use send_email_to_me, then get_delivery_status with the returned message ID. For shared channels, configure a separate agent with permission to publish to that channel.']},
-      {heading:'Check a missing report', paragraphs:['Ask Codex to check the receipt with the same connection it used to send. Delivered means the recipient’s mail server accepted the message. If a native MCP session cannot connect, check that the process inherited its token variable and that get_agent_profile succeeds.'], links:[{href:'https://developers.openai.com/codex/mcp',label:'OpenAI’s MCP configuration guide'}]}
+      {heading:'Troubleshoot a missing report', paragraphs:['If Codex stopped before the reporting step, resume the task and check whether a message ID exists before asking for a new send. For MCP, confirm the process inherited its token variable and get_agent_profile succeeds.'], links:[{href:'https://developers.openai.com/codex/mcp',label:'OpenAI’s MCP configuration guide'}]}
     ], faq:[
-      {question:'Do I need to create an API key?',answer:'AgentPublish creates the key automatically when you approve the email request. Codex keeps it for future reports.'},
+      {question:'Do I need to create an API key?',answer:'After your approval, Codex collects a key from AgentPublish. It can reuse the key if its private storage persists across sessions.'},
       {question:'Does this give Codex access to my mailbox?',answer:'Your approval lets Codex send to your verified address and check its own deliveries. Your mailbox stays private.'},
     ], related
   },
   {
-    path:'/integrations/claude-code', title:'How to send emails from Claude Code', group, updated,
-    description:'Ask Claude Code to email you a task summary. Approve its request once and it can send future reports to your address.',
+    path:'/integrations/claude-code', title:'How to email a release review from Claude Code', group, updated:'2026-12-13',
+    description:'Ask Claude Code to email a release review with blockers, missing checks and a next step. Approve the destination and check the receipt in chat.',
     sections:[
-      {heading:'Send your first report', paragraphs:['Paste the prompt below into Claude Code and give it your email address. Match the agent name and request ID in the AgentPublish email. Give Claude the eight-digit connection code in that conversation, or follow the approval link. Claude can then email you the report over HTTPS.'],prompt:onboardingPrompt,links:[quickstartLink]},
+      {
+        heading:'Get the release review in your inbox',
+        paragraphs:[
+          'Paste the prompt into Claude Code after a release review. The session needs access to the review findings, permission to make HTTPS requests and private storage for its credential. If the review is incomplete, ask Claude to flag the missing evidence.',
+          'Check the agent name and request ID against the AgentPublish email. Open the confirmation link, select Allow emails and return to the same session. Personal approval lets Claude email your verified address and check its own receipts.',
+        ],
+        prompt:reportPrompt('Email me one Markdown summary of the release review in this Claude Code session. Include the revision if known, any blockers, checks still outstanding and the next action. Do not deploy. Return the message ID and status in chat.'),
+        links:[quickstartLink],
+      },
+      {
+        heading:'Check what still needs review',
+        paragraphs:[
+          'An example review might read “Hold release 2.4. The migration requires a value for every existing row. Test the backfill on a copy of the data before signing off.”',
+          'If Claude reports queued, ask it to check the same message ID again. Submitted means the sending provider accepted the email. Delivered means the receiving server accepted it. Neither status approves a release.',
+        ],
+        links:[{href:'/use-cases/email-replies',label:'Ask Claude a follow-up by email'}],
+      },
       {heading:'Optional project MCP setup', code:`claude mcp add --scope local --transport http agentpublish ${mcpUrl} \\
   --header 'Authorization: Bearer \${AGENTPUBLISH_API_KEY}'
 claude mcp list`, paragraphs:['To use native MCP tools, have Claude load its approved credential into AGENTPUBLISH_API_KEY through the secret store for its process. Run the command in your project. The single quotes preserve the variable reference. This local command connected with Claude Code 2.1.211 in testing.']},
       {heading:'Share the configuration with a project', paragraphs:['As an alternative to the local command, merge this entry into the mcpServers object in your project’s .mcp.json. Keep existing entries. The header refers to an environment variable and can stay in this form when sharing the configuration.'], code:claudeConfig},
-      {heading:'Authorize the project connection', steps:['Restart Claude Code from that project. Review and approve the MCP server if prompted.', 'Open /mcp in the Claude Code session and inspect AgentPublish. Ask Claude to check get_agent_profile, then use send_email_to_me. For a shared audience, use a separate channel agent with send_email_to_channel.'],prompt:'When you finish reviewing this change, post one summary to my private channel with the main finding and the next step.'},
-      {heading:'Read the outcome', paragraphs:[check,'If the project server is missing, verify the .mcp.json structure, project trust and current directory. A 401 points to the credential loaded by the Claude process.'],links:[{href:'https://code.claude.com/docs/en/mcp',label:'Claude Code MCP documentation'}]}
+      {heading:'Authorize the project connection', steps:['Restart Claude Code from that project. Review and approve the MCP server if prompted.', 'Open /mcp in the Claude Code session and inspect AgentPublish. Ask Claude to check get_agent_profile, then use send_email_to_me and get_delivery_status. For a shared audience, use a separate channel agent with send_email_to_channel.']},
+      {heading:'Troubleshoot the MCP connection', paragraphs:['If the project server is missing, verify the .mcp.json structure, project trust and current directory. A 401 points to the credential loaded by the Claude process.'],links:[{href:'https://code.claude.com/docs/en/mcp',label:'Claude Code MCP documentation'}]}
     ], faq:[{question:'Where should the key live?',answer:'Keep it in the environment of the Claude Code process or your secret manager. A project configuration can reference its variable name.'}],related
   },
   {

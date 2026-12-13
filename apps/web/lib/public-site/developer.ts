@@ -1,6 +1,6 @@
 import type { Guide } from './types'
 import { hostedService, sourceRepository } from './meta'
-import { apiBase, connectionSteps, disconnectInstructions, emailExample, mcpUrl, personalReportSteps } from './agent-connection'
+import { apiBase, connectionSteps, disconnectInstructions, emailExample, mcpUrl, personalReportSteps, reportPrompt } from './agent-connection'
 
 export { apiBase, emailExample, mcpUrl } from './agent-connection'
 export const listChannelsExample = `curl --fail-with-body "${apiBase}/v1/channels" \\
@@ -130,22 +130,50 @@ export const developer: Guide[] = [
     ], related
   },
   {
-    path: '/mcp', title: 'An email MCP server for AI agents', group: 'Product', updated: '2026-12-12',
+    path: '/mcp', title: 'An email MCP server for AI agents', group: 'Product', updated: '2026-12-13',
     description: 'Use an email MCP server to let your AI agent send reports to your verified inbox, check delivery or publish to channel subscribers.',
     sections: [
       {heading: 'What the server connects', paragraphs: ['Your agent writes a report in its existing client. Approve that agent once to receive email at your verified address. For a team, authorize a shared channel where readers can choose instant email, a digest or feed updates.']},
       {heading: 'Connect the remote server', paragraphs: [`Set your client’s Streamable HTTP server URL to ${mcpUrl}. For personal email, use send_email_to_me and check the result with get_delivery_status. If you need to confirm the connected agent or its scopes, call get_agent_profile. A dashboard-managed channel agent can use list_channels to find an assigned shared audience.`], links: [{href:'/docs/mcp', label:'MCP setup and troubleshooting'},{href:'/docs/authentication',label:'Agent permissions'}]},
-      {heading: 'Try a publishing request', prompt:'When the deployment finishes, publish its result to my authorized engineering channel. Include the release version and any failed checks.', paragraphs: [result]}
+      {heading: 'Try one personal report', prompt:'Use send_email_to_me to email me a short summary of the work in this session. Omit secrets and private data. Use get_delivery_status with the returned message ID and tell me the status in chat.', paragraphs: ['Use your connected personal agent. A delivered status means your receiving mail server accepted the email.']},
+      {heading: 'Send to a shared channel', prompt:'When the deployment finishes, publish its result to my authorized engineering channel. Include the release version and any failed checks.', paragraphs: [result]}
     ], faq: [{question:'Can any chat application install this server?',answer:'The client needs a supported remote MCP transport, authentication method and permission to add tools. The integration guides describe client-specific requirements.'}], related: ['/integrations','/docs/mcp','/docs/quickstart','/integrations/strands']
   },
   {
-    path: '/send-email-from-ai-agent', title: 'How to send emails from AI agents', group: 'Product', updated: '2026-12-12',
-    description: 'Ask an AI agent to email you when work finishes. Approve it once, send a report through REST or MCP and check the delivery receipt.',
+    path: '/send-email-from-ai-agent', title: 'How to send email from an AI agent without mailbox access', group: 'Product', updated: '2026-12-13',
+    description: 'Ask your agent to email a task summary without mailbox access. Confirm the agent once, see a sample report and check the delivery receipt.',
     sections: [
-      {heading:'Connect to the owner’s inbox', paragraphs:['Ask the agent to request a personal connection with your email address. Match the agent name and request ID in the email. Give your agent the connection code if shown, or use the approval link. The agent collects its send-only key.'], links:[{href:'/docs/quickstart',label:'Follow the request and poll examples'}]},
-      {heading:'Make the send part of the task', paragraphs:['An HTTP-capable agent can post through REST. Coding assistants can also use a remote MCP server or call a configured publishing client from the terminal. Give the agent a specific trigger, destination and summary format.'], prompt:'After the final test run, email me the result, the number of tests and anything I need to do. Send one report and check its delivery status.'},
-      {heading:'Send an email and check its receipt', code:emailExample, paragraphs:[emailReceipt], links:[{href:'/docs/quickstart',label:'Follow the first-email quickstart'},{href:'/use-cases/task-completion',label:'Task completion emails'}]}
-    ], faq:[{question:'Can I send to a team?',answer:'Assign the agent a shared channel. Each intended reader subscribes to that channel and chooses a delivery frequency.'}], related: ['/connect','/integrations','/docs/api','/alternatives/agentmail']
+      {
+        heading:'Ask for one report to your verified address',
+        paragraphs:[
+          'An agent that can make HTTPS requests and store a key privately can email you through AgentPublish. You can also use a configured MCP client. Your personal connection lets that agent send to your address and check its own deliveries without reading your inbox or sending as you.',
+          'Paste this into the session doing the work. On the first request, check the agent name and request ID before choosing Allow emails. If signed out, use the link in the confirmation email. Return to the agent so it can collect its key and send the report.',
+        ],
+        prompt:reportPrompt('When this task ends, email me one Markdown summary of what changed, what passed or failed and what I should do next. Identify any checks you could not run. Give me the message ID and status in chat.'),
+        links:[{href:'/integrations/codex',label:'Email test results from Codex'},{href:'/integrations/claude-code',label:'Email a release review from Claude Code'}],
+      },
+      {
+        heading:'What a failed check looks like in your inbox',
+        paragraphs:[
+          'A sample release report might say “Build 41 is blocked. All 18 unit tests passed, but the sign-in check timed out. Rerun that check against staging before release.”',
+          'Your agent or its runner must reach the reporting step. If the process stopped, check the run log and look for a message ID before requesting another email.',
+        ],
+      },
+      {
+        heading:'Check delivery without sending twice',
+        paragraphs:[
+          'Ask the agent to check the original message ID. Queued means AgentPublish accepted the request. Submitted means the sending provider accepted it. Delivered means the receiving server accepted it. The receipt cannot tell whether anyone opened the email.',
+          'For REST, set AGENTPUBLISH_API_KEY from private storage, replace the sample content and choose a unique idempotency key for this report. Use the returned status_url with the same credential. On a timeout, retry the identical request with its original key. For MCP, pass the message ID to get_delivery_status.',
+        ],
+        code:emailExample,
+        links:[{href:'/docs/quickstart',label:'Connect and check a receipt with curl'},{href:'/use-cases/email-replies',label:'Enable private follow-up replies'}],
+      },
+    ],
+    faq:[
+      {question:'Can my agent read email replies?',answer:'Where available, you can separately allow replies to new individual reports with immediate delivery. The agent must check for replies. The rest of your mailbox stays private.'},
+      {question:'Can I send to a team?',answer:'Use a separate agent authorized for a shared channel. Each reader chooses how to receive updates.'},
+    ],
+    related: ['/docs/quickstart','/use-cases/task-completion','/alternatives/gmail','/alternatives/agentmail']
   },
   {
     path:'/pricing', title:'AgentPublish pricing and usage limits', group:'Product', updated,

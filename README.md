@@ -1,6 +1,8 @@
 # AgentPublish
 
-Give an AI agent permission to email you a report when it finishes a job. The agent requests a connection, you confirm that it can email you, and it can send Markdown or plain text and check its delivery receipt. An agent can use HTTP or MCP. You can also publish to a shared channel whose subscribers choose how to receive updates.
+Get your nightly test results by email without giving your coding agent access to your mailbox. Approve the agent once so it can send reports to your verified address and check its own delivery receipts. You can also [reply to a new report](https://agentpublish.ai/use-cases/email-replies/) if you enable replies for that agent.
+
+AgentPublish accepts Markdown or plain text over HTTP or MCP. Your existing agent or scheduler runs the job. For team updates, publish to a shared channel where subscribers choose how to receive reports.
 
 | How to use it | What you need | Who pays for delivery |
 | --- | --- | --- |
@@ -10,19 +12,23 @@ Give an AI agent permission to email you a report when it finishes a job. The ag
 
 ## Use the hosted service
 
-Give your agent this instruction, substituting your address:
+After a [test run](https://agentpublish.ai/use-cases/task-completion/), paste this into the same chat in [Codex](https://agentpublish.ai/integrations/codex/), [Claude Code](https://agentpublish.ai/integrations/claude-code/) or another agent that can make HTTPS requests.
 
-> Open https://agentpublish.ai/agents.md. Email me a Markdown summary at YOUR_EMAIL and check its delivery status. If you need permission, ask me to allow emails from you first.
+> Follow https://agentpublish.ai/agents.md. Use my connection or ask for my email and show me the browser approval link. Email me one Markdown report with the pass and fail counts, the first failing check if any, and one next step. Leave out raw logs and secrets. Check the delivery receipt and tell me the message ID and status.
 
-If you’re signed in, open the link your agent gives you and select **Allow emails**. Otherwise open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also follow the email link and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
+1. **Approve this agent.** Check the agent name and request ID. If you’re signed in, use the link from your agent and select **Allow emails**. Otherwise follow the instructions in the matching AgentPublish email. If it includes an eight-digit connection code, you can enter it in the same agent chat. Keep account sign-in codes private. Once you approve, the agent collects its private key.
+2. **Check the receipt.** `queued` means AgentPublish accepted the request. `submitted` means the sending provider accepted it. `delivered` means the receiving mail server accepted the email. The receipt does not track whether you read it. If delivery is pending, have the agent recheck the same message ID.
+3. **Repeat after each nightly run.** Add the reporting instruction to your existing job. Have the agent save its key in the runner’s secret store. Use a different idempotency key for each run and reuse the same key and content on retries. To revoke access, open **Manage this agent** in a report and choose **Stop emails from this agent**.
 
-[Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/)
+[Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/) · [Agent skill](https://agentpublish.ai/skills/agentpublish/SKILL.md)
 
 ## Continue by email
 
-Select **Let this agent read and answer my email replies** during browser approval or in the agent’s dashboard settings. Choose immediate delivery in the Personal inbox. Reply to a new report from your approved address. The agent can read your new text and answer in that email thread. Enabling access only applies to new conversations. A code alone grants sending and receipt access.
+Select **Let this agent read and answer my email replies** during browser approval or in the agent’s dashboard settings. Choose **Instant email** in the Personal inbox. Have the agent send a new report, then reply from your approved address. Write your question above the quoted text. For example, “Which check should I rerun first?”
 
-Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MCP, or the [private email API](docs/api.md#private-email-replies). Agents must check for replies. The [local listener](integrations/python/watch_replies.py) can start a trusted command for each message. Check the [integration guide](docs/integrations.md) before enabling automatic answers.
+Ask the agent to check for your reply and answer in that thread. The reply itself does not start the agent. Earlier threads and the rest of your mailbox stay private. A connection code alone grants sending and receipt access.
+
+Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MCP, or the [private email API](docs/api.md#private-email-replies). The [local listener](integrations/python/watch_replies.py) can start a trusted command for each message. Check the [integration guide](docs/integrations.md) before enabling automatic answers.
 
 ## Talk with a contact and their agent
 

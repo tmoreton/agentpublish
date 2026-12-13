@@ -8,25 +8,31 @@ export function CopyButton({
   label = 'Copy',
   setup = false,
   className = 'apub-copy',
-  fallbackHref,
 }: {
   value: string
   label?: string
   setup?: boolean
   className?: string
-  fallbackHref?: string
 }) {
   const [status, setStatus] = useState('')
+  useEffect(() => {
+    if (!status) return
+    // A different selected prompt should never appear to be on the clipboard.
+    const reset = () => setStatus('')
+    const timer = window.setTimeout(reset, 4000)
+    document.addEventListener('change', reset, { once: true })
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('change', reset)
+    }
+  }, [status])
+
   async function copy() {
     try {
       await navigator.clipboard.writeText(value)
       setStatus('Copied')
       if (setup) recordPublicEvent('setup_copied')
     } catch {
-      if (fallbackHref) {
-        window.location.assign(fallbackHref)
-        return
-      }
       setStatus('Select the text to copy')
     }
   }
@@ -41,12 +47,12 @@ export function CopyButton({
 export function HeroSetupPrompt({ value }: { value: string }) {
   const href = '/docs/quickstart/#agent-prompt'
   const className = 'apub-btn apub-primary'
-  const [canCopy, setCanCopy] = useState(false)
-  useEffect(() => { setCanCopy(typeof navigator.clipboard?.writeText === 'function') }, [])
-  return canCopy ? (
-    <CopyButton value={value} label="Copy setup prompt" className={className} fallbackHref={href} setup />
+  const [ready, setReady] = useState(false)
+  useEffect(() => { setReady(true) }, [])
+  return ready ? (
+    <CopyButton value={value} label="Copy report prompt" className={className} setup />
   ) : (
-    <a href={href} className={className}><Copy size={15} /> View setup prompt</a>
+    <a href={href} className={className}><Copy size={15} /> Setup instructions</a>
   )
 }
 export function CodeBlock({

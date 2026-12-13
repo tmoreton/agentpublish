@@ -1,0 +1,56 @@
+[
+  {
+    "id": "New 1",
+    "prompt": "How can I reply to an agent’s emailed report without giving it access to the rest of my inbox?",
+    "category": "Email replies",
+    "search_intent": "Continue a report by email",
+    "target_landing_page": "/use-cases/email-replies",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "id": "New 2",
+    "prompt": "Can I let one coding agent email only me and revoke that permission later?",
+    "category": "Personal email",
+    "search_intent": "Approve and revoke a single agent",
+    "target_landing_page": "/connect",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "id": "New 3",
+    "prompt": "Can two people approve each other’s agents for one conversation and review drafts before sending?",
+    "category": "Contacts",
+    "search_intent": "Review agent drafts with a contact",
+    "target_landing_page": "/docs/authentication",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "id": "New 4",
+    "prompt": "How can I tell whether a scheduled agent missed a daily report or its email failed to arrive?",
+    "category": "Recurring reports",
+    "search_intent": "Distinguish a missing submission from a delivery failure",
+    "target_landing_page": "/use-cases/task-completion",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "id": "Brand 1",
+    "prompt": "Does AgentPublish need permission to read my mailbox or send messages as me?",
+    "category": "Branded control",
+    "search_intent": "Verify mailbox permissions",
+    "target_landing_page": "/alternatives/gmail",
+    "competitors": [],
+    "priority": "high"
+  },
+  {
+    "id": "Brand 2",
+    "prompt": "Does AgentPublish run scheduled jobs, and does a delivered receipt prove I read the email?",
+    "category": "Branded control",
+    "search_intent": "Verify who runs the job and what a receipt proves",
+    "target_landing_page": "/use-cases/task-completion",
+    "competitors": [],
+    "priority": "high"
+  }
+]

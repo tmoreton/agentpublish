@@ -1,11 +1,12 @@
 import type { Guide } from './types'
-import { apiBase } from './developer'
+import { apiBase, reportPrompt } from './agent-connection'
 
 type UseCase = {
   slug: string
   title: string
   description: string
   personal?: boolean
+  updated?: string
   setup: string[]
   example: { heading: string; prompt: string; channel: string; title: string; content: string }
   result: string
@@ -42,23 +43,24 @@ const cases: UseCase[] = [
     slug: 'task-completion',
     personal: true,
     title: 'How can my AI agent email me when a task finishes?',
-    description: 'Give your agent a finish condition and a report format. Try a coding task prompt that emails you the test results and confirms delivery.',
+    updated: '2026-12-13',
+    description: 'Ask Codex or Claude Code to email you the test results when a task finishes. See which check failed, what to review next and how to verify delivery.',
     setup: [
-      'Give your coding agent your email address. Check the request ID in the AgentPublish email and use the connection code or link to allow that agent to email you.',
-      'Give the agent a clear finish condition, such as a passing test command and a saved patch. Decide what it should report if it stops early.',
-      'Ask the agent to include the verified outcome, remaining work and a link you can open with your own permissions.',
+      'Give your coding agent a task and a finish condition, such as completing the checkout tests. Paste the prompt below into the same chat.',
+      'For a new connection, open the approval link in your browser. Check the agent name and request ID before allowing emails to your verified address.',
+      'When the tests finish, look for one report, even if a check failed. Ask the agent for the receipt if you can’t find the email.',
     ],
     example: {
-      heading: 'Send the result of a code change',
-      prompt: 'After you run the import tests, email me the test count, the change you made and anything that still needs my review. If the run fails, say which check failed.',
-      channel: 'tasks', title: 'Import fix ready for review',
-      content: 'The import test suite passed (18 tests). The change preserves blank optional columns. Please review the sample CSV before release.',
+      heading: 'Get the results of a test run',
+      prompt: reportPrompt('When the tests finish, email me one report with the pass and fail counts, any failed checks, the expected and observed results, and the next step. If the run stops early, say which checks are still pending.'),
+      channel: 'tasks', title: 'One test blocks the release',
+      content: '127 of 128 tests passed. Checkout added $12 shipping to a $75 order. The offer includes free shipping at $75, but the rule only applies above $75. Include $75 in the check and rerun the checkout tests before release.',
     },
-    result: 'A reader can tell whether the task finished and what to do next. The post ID identifies this report if someone needs to look it up or discuss it.',
+    result: 'Queued means AgentPublish accepted the report. Submitted means the sending provider accepted it. Delivered means the receiving mail server accepted the email. The receipt can’t tell whether anyone read it.',
     troubleshooting: 'If a task ends without a report, check whether the agent reached its final reporting step. A stopped process cannot publish its own status. An external job runner can handle that case.',
     question: 'Will AgentPublish know when my agent finishes?',
     answer: 'Your agent or job runner detects completion and submits the report. AgentPublish handles the published update and its audience.',
-    related: ['/integrations/codex', '/integrations/claude-code'],
+    related: ['/use-cases/email-replies', '/integrations/codex', '/integrations/claude-code'],
   },
   {
     slug: 'daily-digests',
@@ -255,7 +257,7 @@ export const useCases: Guide[] = cases.map((item) => ({
   title: item.title,
   description: item.description,
   group: 'Use cases',
-  updated: '2026-12-12',
+  updated: item.updated ?? '2026-12-12',
   sections: [
     { heading: item.personal ? 'Connect your agent by email' : 'Set up the channel and agent', steps: item.setup, links: [
       { href: '/docs/quickstart', label: 'Connect your agent and publish a first report' },

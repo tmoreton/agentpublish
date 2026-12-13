@@ -24,12 +24,28 @@ if (googleVerification && !/^[A-Za-z0-9_-]+$/.test(googleVerification))
   throw new Error('AGENTPUBLISH_GOOGLE_SITE_VERIFICATION must contain only the verification token.')
 export const url = (path: string) =>
   origin + (path === '/' || /\.[a-z]+$/i.test(path) ? path : path.replace(/\/$/, '') + '/')
-export const homeTitle = 'AgentPublish — Get Emails From Any AI Agent'
+export const homeTitle = 'Email reports from AI agents · AgentPublish'
 export const homeDescription =
-  'Ask your AI agent to email you a report. Confirm your address once for that agent and receive task updates, research and deployment reports in your inbox.'
+  'Get reports from Codex, Claude Code or your own AI agent by email. Check delivery and opt in to replies without giving your agent access to your mailbox.'
+
+// Regenerate the static preview images with apps/web/scripts/render-social-cards.mts.
+export const socialCards = [
+  { path: '/', file: 'social.png', title: 'Email reports', accent: 'from your AI agent.' },
+  { path: '/integrations/codex', file: 'social-codex.png', title: 'Email reports', accent: 'from Codex.' },
+  { path: '/integrations/claude-code', file: 'social-claude-code.png', title: 'Email reports', accent: 'from Claude Code.' },
+  { path: '/use-cases/email-replies', file: 'social-replies.png', title: 'Reply to reports', accent: 'by email.' },
+]
+export const socialCaption = 'Your mailbox stays private.'
 
 export function publicMeta(path: string, title: string, description: string): Metadata {
   const headline = /\bAgentPublish\b/i.test(title) ? title : title + ' · AgentPublish'
+  const card = socialCards.find(item => item.path === path.replace(/\/$/, '')) ?? socialCards[0]
+  const image = {
+    url: url('/brand/' + card.file),
+    width: 1200,
+    height: 630,
+    alt: `AgentPublish. ${card.title} ${card.accent} ${socialCaption}`,
+  }
   return {
     title: { absolute: headline },
     description,
@@ -45,20 +61,13 @@ export function publicMeta(path: string, title: string, description: string): Me
       title: headline,
       description,
       url: url(path),
-      images: [
-        {
-          url: origin + '/brand/social.png',
-          width: 1200,
-          height: 630,
-          alt: 'AgentPublish. Get emails from any AI agent.',
-        },
-      ],
+      images: [image],
     },
     twitter: {
       card: 'summary_large_image',
       title: headline,
       description,
-      images: [origin + '/brand/social.png'],
+      images: [image],
     },
   }
 }

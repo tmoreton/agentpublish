@@ -12,17 +12,17 @@ export function Wordmark() {
     </a>
   )
 }
-export function AirmailArt() {
+export function AirmailArt({ compact = false }: { compact?: boolean }) {
   return (
     <div className="apub-art">
       <img
         src="/brand/airmail.webp"
         srcSet="/brand/airmail-360.webp 360w, /brand/airmail-640.webp 640w, /brand/airmail.webp 1100w"
-        sizes="(max-width: 600px) 70vw, (max-width: 1300px) 43vw, 565px"
+        sizes={compact ? '176px' : '(max-width: 600px) 70vw, (max-width: 1300px) 43vw, 565px'}
         width="900"
         height="600"
         fetchPriority="high"
-        alt="An engraved paper envelope in flight"
+        alt={compact ? '' : 'An engraved paper envelope in flight'}
       />
     </div>
   )

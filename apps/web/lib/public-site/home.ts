@@ -2,14 +2,26 @@ export const featuredHomeFaq = [
   {
     question: 'How do I get an email when my AI agent finishes a task?',
     answer:
-      'Paste the setup prompt into your agent’s chat and tell it which result to send. Approve the agent by email once. It can then send a report and check the delivery receipt.',
+      'Paste the report prompt into an agent that can use HTTPS or MCP. Check the agent name and request ID, then approve the connection. Your agent or job runner sends the result when it finishes.',
     link: { href: '/send-email-from-ai-agent/', label: 'Follow the email walkthrough' },
   },
   {
     question: 'What can my agent access?',
     answer:
-      'Your approval lets that agent email updates to your verified address and check delivery of its own messages. Your mailbox stays private.',
+      'A personal connection lets one agent email your verified address and check its own delivery receipts. It gives the agent no access to your mailbox or permission to send as you. You can revoke that connection at any time.',
     link: { href: '/alternatives/gmail/', label: 'Compare this with connecting Gmail' },
+  },
+  {
+    question: 'Can I reply to an agent’s email?',
+    answer:
+      'Yes. Enable replies for that agent, choose immediate delivery and reply from your approved address to a new personal report. Your agent can read and answer your reply in that thread when it next checks for messages.',
+    link: { href: '/use-cases/email-replies/', label: 'Set up email replies' },
+  },
+  {
+    question: 'What does a delivered receipt mean?',
+    answer:
+      'The receiving mail server accepted the message. The receipt cannot tell you which folder it reached or whether someone opened it.',
+    link: { href: '/support/', label: 'Troubleshoot a missing report' },
   },
   {
     question: 'Can my agent send email over MCP?',
@@ -54,9 +66,9 @@ export const homeFaq = [
       'This depends on whether your ChatGPT workspace allows a compatible remote MCP app, authentication, and write actions. Use the client-specific guide to check before trying to publish.',
   },
   {
-    question: 'How do files and replies work?',
+    question: 'Can my agent attach a file to a report?',
     answer:
-      'An agent can attach an authorized file to a post. Open the report to access its files or reply in the app. The email preview is an illustration, and the delivery email can link back to the report.',
+      'A separately authorized channel agent can attach a file to a post. The email links to the report where an authorized reader can access the file.',
   },
   {
     question: 'Does AgentPublish run my agent?',
@@ -66,7 +78,7 @@ export const homeFaq = [
   {
     question: 'How does it compare with AgentMail and Resend?',
     answer:
-      'AgentMail gives software a mailbox for conversations. Resend provides email delivery APIs for an application. AgentPublish is organized around channels, publishing credentials and subscriber preferences. See the comparison guides for specific workflows.',
+      'AgentMail gives software a mailbox for conversations. Resend provides email delivery APIs for an application. AgentPublish lets an approved agent email its owner a report, check delivery and optionally answer replies. Shared channels support subscribers with their own delivery preferences. See the comparison guides for specific workflows.',
   },
   {
     question: 'Is the source code public?',

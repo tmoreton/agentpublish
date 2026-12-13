@@ -55,7 +55,7 @@ test('public measurement requires opt-in, strips private URL data and counts eac
   await panel.getByRole('button', { name: 'Allow', exact: true }).click()
   await expect.poll(() => external).toEqual([tag])
   await expect(panel).toBeHidden()
-  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await page.getByRole('button', { name: 'Copy report prompt' }).click()
   await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
   // Observe the click events without leaving the page.
   await page.evaluate(() => document.addEventListener('click', (e) => e.preventDefault()))
@@ -90,6 +90,29 @@ test('public measurement requires opt-in, strips private URL data and counts eac
   expect((await commands(page)).find(([name]) => name === 'set')?.[1]).toMatchObject({
     page_location: origin + '/pricing/', page_referrer: '',
   })
+})
+
+test('only setup prompts count toward setup and the sample adds no events', async ({ page, context, baseURL }) => {
+  await intercept(context, baseURL!)
+  await context.grantPermissions(['clipboard-write'], { origin })
+  await page.addInitScript(() => localStorage.setItem('agentpublish.googleAnalytics', 'allow'))
+  const events = async () => (await commands(page)).filter(([name]) => name === 'event').map(([, event]) => event)
+  await page.goto(origin + '/')
+  await page.getByRole('radio', { name: 'Research brief' }).check()
+  await page.getByRole('radio', { name: 'Optional reply' }).check()
+  await expect.poll(events).toEqual(['page_view'])
+  for (const path of ['/integrations/codex/', '/use-cases/email-replies/']) {
+    await page.goto(origin + path)
+    await expect.poll(events).toEqual(['page_view'])
+    if (path === '/use-cases/email-replies/') {
+      await page.getByRole('button', { name: 'Copy prompt', exact: true }).click()
+      await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+      expect(await events()).toEqual(['page_view'])
+    }
+    await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+    await expect.poll(events).toEqual(['page_view', 'setup_copied'])
+    expect(JSON.stringify(await commands(page))).not.toMatch(/agents\.md|Checkout test|test results/)
+  }
 })
 
 test('visitors can decline, reconsider and withdraw across tabs without affecting sign-in cookies', async ({
@@ -137,7 +160,7 @@ test('turning analytics off and on suppresses new events without double-counting
   await expect.poll(() => external).toEqual([tag])
   await settings.click()
   await page.getByRole('button', { name: 'Decline' }).click()
-  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await page.getByRole('button', { name: 'Copy report prompt' }).click()
   const copied = page.getByRole('button', { name: 'Copied', exact: true })
   await expect(copied).toBeVisible()
   const events = async () => (await commands(page)).filter(([name]) => name === 'event').map(([, event]) => event)
@@ -166,7 +189,7 @@ test('limited storage and a blocked tag leave public setup usable', async ({ pag
   await page.goto(origin + '/')
   const allow = page.getByRole('button', { name: 'Allow', exact: true })
   await allow.click()
-  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await page.getByRole('button', { name: 'Copy report prompt' }).click()
   await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
   await page.reload()
   await expect(allow).toBeVisible()
@@ -194,7 +217,7 @@ for (const signal of ['doNotTrack', 'globalPrivacyControl'] as const) {
       Object.defineProperty(navigator, name, { value: name === 'doNotTrack' ? '1' : true })
     }, signal)
     await page.goto(origin + '/')
-    await expect(page.getByRole('button', { name: 'Copy setup prompt' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Copy report prompt' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Analytics settings' })).toHaveCount(0)
     expect(external).toEqual([])
     expect(events).toEqual([])
@@ -210,7 +233,7 @@ test('an existing opt-in does not enable previews, private pages or error pages'
   for (const path of ['/login/', '/connect/approve/', '/dashboard/', '/invite/', '/post/', '/channel/', '/404.html', '/']) {
     await page.goto((path === '/' ? 'https://preview.example.org' : origin) + path)
     if (path === '/dashboard/') await page.waitForURL(origin + '/login/?next=**')
-    if (path === '/') await expect(page.getByRole('button', { name: 'Copy setup prompt' })).toBeEnabled()
+    if (path === '/') await expect(page.getByRole('button', { name: 'Copy report prompt' })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Analytics settings' })).toHaveCount(0)
     expect(await commands(page)).toEqual([])
   }
