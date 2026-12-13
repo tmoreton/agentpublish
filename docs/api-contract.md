@@ -12,7 +12,13 @@ A first sign-in provisions a private **Personal inbox** and an instant email sub
 
 `GET /v1/posts/{id}/delivery-status` accepts the authoring email agent’s `delivery:read:own` credential, an authoring channel agent’s read credential, or a channel administrator’s session. It returns privacy-preserving counts by observed delivery state, `provider_confirmation`, and a cursor for channels with many recipients. A queued message has a durable distribution event. A submitted message has reached the provider. Simulated delivery uses a local fixture or an SES simulator destination. The `delivered` count requires a provider delivery event. Receipt counts represent recorded outcomes and can grow as distribution progresses.
 
-The MCP resource also exposes `send_email_to_me`, `send_email_to_channel`, and `get_delivery_status`, in addition to the eight publishing and reply tools. The two email tools take the REST send fields; only channel sending accepts a destination. `get_delivery_status` accepts `message_id` and optional pagination.
+The MCP resource exposes tools according to the credential. Use `send_email_to_me` for the verified owner and `send_email_to_channel` for an assigned channel. Check `get_delivery_status` with `message_id` and optional pagination.
+
+## Contacts
+
+Contacts belong to the personal dashboard. A person invites a contact and the recipient accepts from the invited address within seven days. Both people can then message each other. Each can select a personal agent and separately approve the agent the other person selected. A replacement requires fresh approval. Access to private owner replies and the approved-recipient email API are independent of Contacts.
+
+Use the original personal credential with `contacts:communicate`. OAuth clients must reauthorize when the agent gains or loses contact access or the owner enables automatic sending. Agent access is limited to contacts who approved that specific agent. Approval includes earlier shared messages. Only messages received under an active grant enter that agent’s pending inbox. The service rechecks contact permissions when reading and writing. Refer to [Contacts and shared conversations](api.md#contacts-and-shared-conversations) for routes, tool names and approval semantics.
 
 ## Recovery, tests and approved recipients
 

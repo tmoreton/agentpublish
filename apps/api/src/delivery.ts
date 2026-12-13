@@ -1,3 +1,5 @@
+import { outboundThread, recordThreadSend, type ThreadHeaders } from './email-threads.js';
+import { contactMail, recordContactSend } from './contact-mail.js';
 import { randomBytes } from 'node:crypto';
 import { atomic, defaultLimits } from './model.js';
 import { stillApproved } from './approved-recipients.js';
@@ -89,7 +91,14 @@ export class Delivery {
       await this.connectionEmail(event);
       return;
     }
-    if (event.kind === 'invitation') {
+    if (event.kind === 'contact') {
+      const mail = await contactMail(this.store, event, this.io.now());
+      if (mail) await this.once('contact:' + id, event.workspace_id, 'email', async () => {
+        const sent = await this.io.mail(event.email, mail, id);
+        if (mail.thread && sent?.messageId)
+          await recordContactSend(this.store, event, sent.messageId, this.io.now());
+      }, event.agent_id ? [event.agent_id] : []);
+    } else if (event.kind === 'invitation') {
       const channel = await this.store.get('channel:' + event.channel_id, 'meta');
       if (
         channel &&
@@ -247,8 +256,13 @@ export class Delivery {
       await mark(this.store, [receipt(post.id, sub.id)], 'suppressed', this.io.now());
       return;
     }
+    const thread = await outboundThread(this.store, post, item.channel, sub);
+    if (thread === false) {
+      await mark(this.store, itemReceipts([item]), 'suppressed', this.io.now());
+      return;
+    }
     if (sub.frequency === 'instant') {
-      await this.report('instant:' + id, [item], 'instant');
+      await this.report('instant:' + id, [item], 'instant', thread);
       return;
     }
     if (sub.frequency !== 'daily' && sub.frequency !== 'weekly') return;
@@ -315,7 +329,7 @@ export class Delivery {
     if (ops.length) await this.store.write(ops);
     if (entries.next) await this.io.enqueue([{ kind: 'digest', bucket, dueKey }]);
   }
-  private async report(id: string, items: Item[], frequency: string) {
+  private async report(id: string, items: Item[], frequency: string, thread?: ThreadHeaders) {
     const refs = itemReceipts(items),
       now = this.io.now();
     let outcome: Status | undefined;
@@ -329,7 +343,8 @@ export class Delivery {
           const mailKey = digest(id);
           // SES can emit feedback before SendEmail returns.
           await saveCorrelation(this.store, mailKey, refs, now, this.io.simulated ?? true);
-          const ack = await this.io.mail(items[0].sub.email, formatMail(items, frequency, url), id);
+          const ack = await this.io.mail(items[0].sub.email, formatMail(items, frequency, url, thread), id);
+          if (thread && ack?.messageId) await recordThreadSend(this.store, items[0].post, ack.messageId, now);
           if (ack?.messageId)
             await saveCorrelation(this.store, digest(ack.messageId), refs, now, this.io.simulated ?? true);
           outcome = ack?.status ?? 'simulated';

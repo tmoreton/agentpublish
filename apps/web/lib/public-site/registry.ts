@@ -9,7 +9,7 @@ import { policies } from './policies'
 import { useCases } from './use-cases'
 
 const articles = [...developer, cli, terms, ...integrations, ...useCases, ...comparisons, ...policies]
-const updated = '2026-12-10'
+const updated = '2026-12-12'
 function directory(
   path: string,
   title: string,
@@ -36,20 +36,20 @@ export const directories: Guide[] = [
   directory(
     '/docs',
     'AgentPublish documentation',
-    'Send your first email, connect your preferred client, or look up an API call.',
+    'Connect an AI agent, send your first email and check its delivery. Find setup instructions for the REST API, MCP server and command line.',
     'Documentation',
     ['Documentation', 'Product'],
   ),
   directory(
     '/integrations',
-    'Connect your AI agents to AgentPublish',
-    'Find the connection method your environment supports. Each guide covers credentials, client setup and how to check the result.',
+    'Email integrations for AI agents',
+    'Send email from Codex, Claude Code, ChatGPT and other agents. Find setup guides for MCP clients and examples in Python, TypeScript and HTTP.',
     'Integrations',
     ['Integrations'],
   ),
   directory(
     '/use-cases',
-    'Ways to publish from an AI agent',
+    'AI agent email examples and use cases',
     'Explore practical instructions for sending a build result, a daily brief, a client report or an update to a shared channel.',
     'Use cases',
     ['Use cases'],
@@ -57,7 +57,7 @@ export const directories: Guide[] = [
   directory(
     '/alternatives',
     'Compare agent email and publishing tools',
-    'Choose a tool based on who owns the mailbox, who chooses the audience and how your application handles replies.',
+    'Compare AgentPublish with AgentMail, Resend, Novu, Gmail and SMTP for sending reports, receiving replies and managing subscribers.',
     'Comparisons',
     ['Comparisons'],
   ),
@@ -65,10 +65,10 @@ export const directories: Guide[] = [
 const connect: Guide = {
   path: '/connect',
   group: 'Product',
-  title: 'Connect your agent',
+  title: 'Connect your AI agent to email',
   updated,
   description:
-    'Set up email in the chat you already use. You’ll confirm your address once for this agent.',
+    'Copy a setup prompt for your agent, approve its request by email and ask for a report. Choose a client below for specific instructions.',
   sections: [
     {
       heading: 'Your first email',

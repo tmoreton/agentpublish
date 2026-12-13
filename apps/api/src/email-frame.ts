@@ -67,11 +67,11 @@ export function formatActionEmail(options: {
   };
 }
 
-export function formatCodeEmail(code: string, purpose: 'verify' | 'signin') {
-  const heading = purpose === 'verify' ? 'Verify your email address' : 'Sign in to AgentPublish';
-  const subject = purpose === 'verify' ? 'Your AgentPublish verification code' : 'Your AgentPublish sign-in code';
+export function formatCodeEmail(code: string) {
+  const heading = 'Verify your email address';
+  const subject = 'Your AgentPublish verification code';
   const description = 'Enter this one-time code in the AgentPublish window where you requested it.';
-  const note = 'If you didn’t request this code, you can ignore this email.';
+  const note = 'If you did not request this code, you can ignore this email.';
   return {
     subject,
     text: [heading, description, code, note].join('\n\n'),

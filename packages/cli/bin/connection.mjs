@@ -58,6 +58,18 @@ export async function confirmConnection(api, file, readCode) {
   return finishConnection(api, file, pending, true);
 }
 
+// Only the public request URL belongs in terminal output. Never display an
+// emailed bearer link, polling token or unvalidated text from a server.
+function publicApproval(value, request) {
+  if (typeof value !== 'string' || !/^[0-9a-f-]{36}$/i.test(request)) return;
+  try {
+    const link = new URL(value);
+    const local = link.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(link.hostname);
+    if ((link.protocol === 'https:' || local) &&
+        value === link.origin + '/connect/approve/?request=' + request) return value;
+  } catch { /* Older servers can omit this field. */ }
+}
+
 export async function connect(api, file, email, name, wait = true) {
   let state;
   let reservation;
@@ -74,9 +86,9 @@ export async function connect(api, file, email, name, wait = true) {
       let response = await post(api, '', { email, agent_name: name, client: 'cli' });
       if (response.status === 400) response = await post(api, '', { email, agent_name: name });
       if (response.status !== 202) throw Error('Connection request failed (HTTP ' + response.status + ').');
-      const { poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id } = await response.json();
+      const { poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id, approval_url } = await response.json();
       if (!poll_token || !Number.isFinite(Date.parse(expires_at))) throw Error('Incomplete connection response.');
-      state = { status: 'pending', api: api.href, email, agent_name: name, poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id };
+      state = { status: 'pending', approval_url: publicApproval(approval_url, request_id), api: api.href, email, agent_name: name, poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id };
       await reservation.writeFile(JSON.stringify(state));
       await reservation.sync();
     } catch (e) {
@@ -86,7 +98,10 @@ export async function connect(api, file, email, name, wait = true) {
       await reservation.close();
     }
   }
-  if (state.status === 'pending' && wait)
+  const approval = publicApproval(state.approval_url, state.request_id);
+  if (state.status === 'pending' && wait && approval)
+    console.error('Already signed in? Review this agent at ' + approval + '\nYou can also use the connection email.');
+  else if (state.status === 'pending' && wait)
     console.error('Check the connection email for request ' + state.request_id + '. Use the approval link' +
       (state.approval_methods?.includes('code') === false ? '.' : ' or enter its code with the confirm command.'));
   return finishConnection(api, file, state, wait);
@@ -103,7 +118,7 @@ async function finishConnection(api, file, state, wait) {
     const expires = Date.parse(state.poll_expires_at ?? state.expires_at);
     if (!Number.isFinite(expires) || expires <= Date.now())
       throw Error('Connection expired. Start again with a new credential file.');
-    if (!wait) return { status: 'pending', request_id: state.request_id, expires_at: state.expires_at,
+    if (!wait) return { status: 'pending', request_id: state.request_id, approval_url: publicApproval(state.approval_url, state.request_id), expires_at: state.expires_at,
       poll_expires_at: state.poll_expires_at, approval_methods: state.approval_methods };
     const interval = Math.max(5, Number(state.poll_interval_seconds) || 5) * 1000;
     while (Date.now() < expires) {

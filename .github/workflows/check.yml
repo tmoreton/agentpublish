@@ -25,7 +25,17 @@ jobs:
         env:
           NEXT_PUBLIC_AGENTPUBLISH_ORIGIN: https://reports.example.org
           AGENTPUBLISH_INDEXABLE: 'true'
+          AGENTPUBLISH_GA_MEASUREMENT_ID: G-TEST123456
+          AGENTPUBLISH_GOOGLE_SITE_VERIFICATION: test-verification_0123
         run: pnpm build && python3 apps/web/tests/verify-public-export.py
       - run: pnpm run synth --quiet && node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-dev.template.json
+      - name: Verify matching sign-up and passwordless sign-in emails
+        run: |
+          pnpm run synth --quiet --no-lookups -c sender=signin@example.test -c brandedSignInEmails=true -c trustedDevices=true
+          node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-dev.template.json --branded-sign-in-emails
+      - name: Verify opt-in Analytics hosting policy
+        run: |
+          pnpm run synth --quiet --no-lookups -c stage=prod -c googleAnalytics=true
+          node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-prod.template.json --google-analytics
       - run: pnpm --dir apps/web exec playwright install --with-deps chromium
       - run: AGENTPUBLISH_TEST_EXPORT=1 pnpm test:e2e

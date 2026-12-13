@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { createApp } from '../src/app.js';
 import { Delivery, type Job } from '../src/delivery.js';
 import type { Mail } from '../src/delivery-format.js';
-import { hash, update } from '../src/model.js';
+import { authenticateAgent, hash, update } from '../src/model.js';
 import { directMcpResource } from '../src/mcp-endpoints.js';
 import { LocalStore } from '../src/store.js';
 
@@ -33,6 +33,92 @@ function fixture() {
   };
   return { app, store, messages, call, post, start, deliver, worker };
 }
+
+async function signedIn(f: ReturnType<typeof fixture>, email: string) {
+  const start = await (await f.call('/auth/start', { email })).json();
+  const response = await f.call('/auth/verify', { email, challenge: start.challenge, code: start.dev_code });
+  assert.equal(response.status, 200);
+  return { Cookie: response.headers.get('set-cookie')!.split(';')[0] };
+}
+
+test('a public connection link requires the matching personal session and explicit approval', async t => {
+  process.env.PUBLIC_SIGNUP = process.env.PUBLIC_AGENT_ONBOARDING = process.env.EMAIL_REPLIES = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'session-owner@example.test', base = '/v1/agent-connections';
+  const owner = await signedIn(f, email), stranger = await signedIn(f, 'other-owner@example.test');
+  const started = await f.start(email);
+  const { request_id, approval_url, poll_token } = started;
+  assert.equal(approval_url, (process.env.PUBLIC_ORIGIN ?? process.env.APP_ORIGIN ?? 'http://localhost:3000').replace(/\/$/, '') +
+    '/connect/approve/?request=' + request_id);
+  assert.equal(started.verification_token, undefined);
+  assert.ok(!approval_url.includes(poll_token));
+  const proof = { request_id };
+  const poll = () => f.post('/poll', { poll_token });
+  for (const path of ['review', 'approve', 'cancel']) {
+    for (const [headers, status] of [
+      [{}, 401], [stranger, 410], [{ ...owner, 'X-Workspace-Id': 'wrong' }, 404],
+    ] as const) {
+      const invalid = await f.call(base + '/' + path, proof, headers);
+      assert.equal(invalid.status, status);
+      assert.ok(!(await invalid.text()).includes(email));
+    }
+  }
+  const verify = (await f.store.get('outbox', 'connection:' + request_id))!.verification_token;
+  assert.equal((await f.call(base + '/approve', { ...proof, verification_token: verify }, owner)).status, 400);
+  const reviewed = await f.call(base + '/review', proof, owner);
+  assert.equal(reviewed.status, 200);
+  const details = await reviewed.json();
+  assert.equal(details.request_id, request_id);
+  assert.equal(details.email, email);
+  assert.equal(details.status, 'pending');
+  assert.equal(details.replies_available, true);
+  assert.ok(!JSON.stringify(details).includes(verify));
+  assert.ok(!JSON.stringify(details).includes(poll_token));
+  assert.equal((await poll()).status, 202);
+  const approve = () => f.call(base + '/approve', { ...proof, allow_replies: true }, owner);
+  const approvals = await Promise.all([approve(), approve()]);
+  const connected = await (await poll()).json();
+  assert.ok(connected.scopes.includes('email:replies:own'));
+  for (const response of approvals)
+    assert.deepEqual(await response.json(), { status: 'approved', agent_id: connected.agent_id });
+  assert.deepEqual(await (await poll()).json(), connected);
+  assert.equal((await f.call(base + '/review', proof, { ...owner, Authorization: 'Bearer ' + connected.api_key })).status, 403);
+  assert.equal((await f.call(base + '/approve', proof, { ...owner, Authorization: 'Bearer ' + connected.api_key })).status, 403);
+  assert.equal((await f.call('/auth/logout', {}, owner)).status, 200);
+  assert.equal((await f.call(base + '/review', proof, owner)).status, 401);
+});
+
+test('session approval rechecks the email binding, request deadline and delivery eligibility', async t => {
+  process.env.PUBLIC_SIGNUP = process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'approval-guards@example.test', base = '/v1/agent-connections';
+  const owner = await signedIn(f, email);
+  const { request_id, poll_token } = await f.start(email);
+  const approve = () => f.call(base + '/approve', { request_id }, owner);
+  const binding = (await f.store.get('email:' + hash(email), 'meta'))!;
+  await f.store.write([update(binding, { user_id: 'new-owner' })]);
+  assert.equal((await approve()).status, 410);
+  await f.store.write([update((await f.store.get(binding.pk, 'meta'))!, { user_id: binding.user_id })]);
+  const blocked = 'suppressed:' + hash(email);
+  await f.store.write([{ put: { pk: blocked, sk: 'meta' } }]);
+  assert.equal((await (await approve()).json()).error.code, 'delivery_suppressed');
+  const row = (await f.store.get('agent-connection:' + hash(poll_token), 'meta'))!;
+  await f.store.write([{ del: { pk: blocked, sk: 'meta' } }, update(row, { ttl: 1 })]);
+  assert.equal((await approve()).status, 410);
+  assert.equal((await f.call(base + '/review', { request_id }, owner)).status, 410);
+  assert.equal(await f.store.get('key:' + row.credential_hash, 'meta'), undefined);
+});
+
+test('the owner can cancel a session approval before the agent claims it', async t => {
+  process.env.PUBLIC_SIGNUP = process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'session-cancel@example.test';
+  const { request_id, poll_token } = await f.start(email);
+  const owner = await signedIn(f, email);
+  for (const [path, expected] of [['approve', 200], ['cancel', 204], ['review', 410]] as const)
+    assert.equal((await f.call('/v1/agent-connections/' + path, { request_id }, owner)).status, expected);
+  assert.equal((await f.post('/poll', { poll_token })).status, 410);
+});
 
 test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail or check their own receipts', async (t) => {
   process.env.PUBLIC_AGENT_ONBOARDING = 'true';
@@ -72,6 +158,7 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   assert.equal((await f.call('/v1/email/send', { ...mail, channel: 'unknown' }, headers)).status, 404);
   assert.equal((await f.call('/v1/email/send', { ...mail, blocks: [{ type:'attachment', attachment_id:'fixture' }] }, headers)).status, 403);
   for (const path of ['/v1/posts/' + receipt.message_id, '/v1/feed', '/v1/channels', '/v1/channels/' + connected.channel_id,
+    '/v1/email/inbox', '/v1/email/threads/' + receipt.message_id,
     '/v1/channels/' + connected.channel_id + '/posts', '/v1/posts/' + receipt.message_id + '/replies',
     '/v1/attachments/fixture/download','/v1/workspaces','/v1/me/export','/v1/public/fixture/posts','/v1/agents/' + connected.agent_id]) {
     assert.equal((await f.call(path, undefined, headers, 'GET')).status, 403, path);
@@ -83,6 +170,7 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   const login = await f.call('/auth/verify', { email, challenge: challenge.challenge, code: challenge.dev_code });
   const cookie = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
   const agentPath = '/v1/agents/' + connected.agent_id;
+  assert.equal((await f.call(agentPath + '/email-replies', { allow_replies: true }, cookie, 'PUT')).status, 409);
   assert.equal((await f.call(agentPath, undefined, {}, 'GET')).status, 401);
   assert.equal((await (await f.call(agentPath, undefined, cookie, 'GET')).json()).id, connected.agent_id);
   const workspace = await (await f.call('/v1/workspaces', { name: 'Other workspace' }, cookie)).json();
@@ -129,6 +217,86 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
       assert.equal(unavailable.isError, true);
     } finally { await client.close(); }
   }
+});
+
+test('email reply consent is limited to the original credential and OAuth grants under the same opt-in', async (t) => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  process.env.PUBLIC_SIGNUP = 'true';
+  const previous = process.env.EMAIL_REPLIES;
+  t.after(() => {
+    if (previous === undefined) delete process.env.EMAIL_REPLIES;
+    else process.env.EMAIL_REPLIES = previous;
+  });
+  const f = fixture(); t.after(() => f.store.close());
+  const email = 'reply-owner@example.test';
+  const { request_id, poll_token } = await f.start(email);
+  const verification_token = await f.deliver(request_id);
+  const review = async () => (await f.post('/review', { verification_token })).json();
+  const approve = (allow_replies: boolean) => f.post('/approve', { verification_token, allow_replies });
+  process.env.EMAIL_REPLIES = 'false';
+  assert.equal((await review()).replies_available, false);
+  assert.equal((await approve(true)).status, 409);
+  assert.equal((await f.post('/poll', { poll_token })).status, 202);
+  process.env.EMAIL_REPLIES = 'true';
+  assert.equal((await review()).replies_available, true);
+  assert.equal((await f.post('/review', { verification_token, allow_replies: true })).status, 400);
+  assert.equal((await approve(true)).status, 200);
+  assert.equal((await approve(false)).status, 200);
+  const poll = async () => (await f.post('/poll', { poll_token })).json();
+  const { agent_id, api_key, scopes } = await poll();
+  const defaults = ['email:send:personal', 'delivery:read:own'];
+  const optedIn = [...defaults, 'email:replies:own'];
+  assert.deepEqual(scopes, optedIn);
+  const login = async (email: string) => {
+    const challenge = await (await f.call('/auth/start', { email })).json();
+    const res = await f.call('/auth/verify', { email, challenge: challenge.challenge, code: challenge.dev_code });
+    return { Cookie: res.headers.get('set-cookie')!.split(';')[0] };
+  };
+  const owner = await login(email), stranger = await login('reply-stranger@example.test');
+  const sender = { Authorization: 'Bearer ' + api_key };
+  const path = '/v1/agents/' + agent_id;
+  const change = (allow_replies: boolean, headers: Record<string,string> = owner) =>
+    f.call(path + '/email-replies', { allow_replies }, headers, 'PUT');
+  const epoch = async () => (await f.store.get('agent:' + agent_id, 'meta'))!.reply_epoch;
+  const original = await epoch();
+  assert.ok(original);
+  assert.equal((await change(false, sender)).status, 403);
+  assert.equal((await change(false, stranger)).status, 404);
+  assert.equal((await change(true)).status, 200);
+  assert.equal(await epoch(), original);
+  assert.deepEqual((await (await f.call('/v1/me', undefined, sender, 'GET')).json()).scopes, optedIn);
+  assert.equal((await f.call(path + '/credentials', { scopes: ['email:replies:own'] }, owner)).status, 400);
+  const replacement = await (await f.call(path + '/credentials', {}, owner)).json();
+  assert.deepEqual((await authenticateAgent(f.store, replacement.secret)).key.scopes, defaults);
+  const rotated = { Authorization: 'Bearer ' + replacement.secret };
+  assert.equal((await f.call('/v1/email/inbox', undefined, rotated, 'GET')).status, 403);
+  const delegated = async (token: string) => (await authenticateAgent(f.store, token)).key.scopes;
+  const priorGrant = 'af_oat_prior', currentGrant = 'af_oat_current';
+  const grant = { sk: 'META', credential_hash: hash(api_key), expires_at: Date.now() + 60000 };
+  await f.store.write([
+    { put: { ...grant, pk: 'OAUTH#TOKEN#' + hash(priorGrant) } },
+    { put: { ...grant, pk: 'OAUTH#TOKEN#' + hash(currentGrant), reply_epoch: original } },
+  ]);
+  assert.deepEqual(await delegated(priorGrant), defaults);
+  assert.deepEqual(await delegated(currentGrant), optedIn);
+  process.env.EMAIL_REPLIES = 'false';
+  assert.deepEqual((await poll()).scopes, defaults);
+  assert.equal((await change(true)).status, 404);
+  process.env.EMAIL_REPLIES = 'true';
+  assert.equal((await change(false)).status, 200);
+  assert.equal(await epoch(), null);
+  assert.equal((await approve(true)).status, 200);
+  assert.deepEqual((await poll()).scopes, defaults);
+  assert.deepEqual(await delegated(currentGrant), defaults);
+  assert.equal((await change(true)).status, 200);
+  assert.notEqual(await epoch(), original);
+  assert.deepEqual((await poll()).scopes, optedIn);
+  assert.deepEqual(await delegated(currentGrant), defaults);
+  const key = await f.store.get('key:' + hash(api_key), 'meta');
+  assert.equal((await f.call(path + '/credentials/' + key!.id, undefined, owner, 'DELETE')).status, 204);
+  assert.equal(await epoch(), null);
+  assert.equal((await change(true)).status, 409);
+  assert.equal((await f.call('/v1/email/inbox', undefined, rotated, 'GET')).status, 403);
 });
 
 test('mailbox approval creates one private inbox agent and permits a retry without a second credential', async (t) => {
@@ -283,7 +451,8 @@ test('the emailed code confirms only its pending connection and creates one owne
   }
   assert.deepEqual(await (await poll()).json(), { status: 'pending' });
   const review = await (await f.post('/review', { verification_token })).json();
-  assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','poll_expires_at','scopes','status'].sort());
+  assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','poll_expires_at','scopes','status','replies_available'].sort());
+  assert.equal((await f.post('/approve-code', { poll_token, code, allow_replies: true })).status, 400);
   assert.equal((await f.post('/approve-code', { poll_token: verification_token, code })).status, 410);
   assert.equal(await f.store.get('email:' + hash(email), 'meta'), undefined);
   for (const response of await Promise.all([verify(), verify(), verify()])) {
@@ -291,7 +460,7 @@ test('the emailed code confirms only its pending connection and creates one owne
   }
   const connected = await (await poll()).json();
   assert.deepEqual(connected.scopes, ['email:send:personal', 'delivery:read:own']);
-  assert.equal((await f.post('/approve', { verification_token })).status, 200);
+  assert.equal((await f.post('/approve', { verification_token, allow_replies: true })).status, 200);
   assert.deepEqual(await (await poll()).json(), connected);
   const agent = await f.store.get('agent:' + connected.agent_id, 'meta');
   assert.deepEqual(agent?.channel_ids, [connected.channel_id]);

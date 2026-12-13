@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { Notice, Outer, useAction } from '../../../components/ui'
+import { EmailReplyPermission } from '../../../components/email-reply-permission'
 import styles from './approval.module.css'
 import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../../lib/api'
 
@@ -16,11 +17,14 @@ type RequestDetails = {
   claim_pending?: boolean
   client?: 'strands_bot'
   status: 'pending' | 'approved'
+  replies_available: boolean
 }
 
 export default function ApproveConnection() {
-  const token = useRef('')
+  const proof = useRef<{ verification_token: string } | { request_id: string } | undefined>(undefined)
+  const [signIn, setSignIn] = useState('')
   const [request, setRequest] = useState<RequestDetails>()
+  const [allowReplies, setAllowReplies] = useState(false)
   const [error, setError] = useState('')
   const [cancelled, setCancelled] = useState(false)
   const [recovery, setRecovery] = useState<'settings' | 'support'>()
@@ -28,21 +32,29 @@ export default function ApproveConnection() {
 
   useEffect(() => {
     const incoming = new URLSearchParams(location.hash.slice(1)).get('token')
+    const request_id = new URLSearchParams(location.search).get('request')
     if (incoming) {
-      token.current = incoming
+      proof.current = { verification_token: incoming }
       history.replaceState(null, '', location.pathname)
+    } else if (request_id) {
+      proof.current = { request_id }
     }
-    if (!token.current) {
+    if (!proof.current) {
       setError('Open the confirmation link in your AgentPublish email.')
       return
     }
     const controller = new AbortController()
     api<RequestDetails>('/v1/agent-connections/review', {
-      body: { verification_token: token.current }, signal: controller.signal,
+      body: proof.current, signal: controller.signal,
     }).then(details => {
       if (!controller.signal.aborted) setRequest(details)
     }).catch(error => {
-      if (!controller.signal.aborted) setError(messageOf(error))
+      if (controller.signal.aborted) return
+      if (!incoming && request_id && error instanceof ApiError && [401, 410].includes(error.status)) {
+        const next = encodeURIComponent('/connect/approve/?request=' + request_id)
+        setSignIn('/login/?' + (error.status === 410 ? 'switch=1&' : '') + 'next=' + next)
+        if (error.status === 410) setError('This request is unavailable for this account or has expired.')
+      } else setError(messageOf(error))
     })
     return () => controller.abort()
   }, [])
@@ -56,7 +68,7 @@ export default function ApproveConnection() {
     const refresh = async () => {
       try {
         const details = await api<RequestDetails>('/v1/agent-connections/review', {
-          body: { verification_token: token.current }, signal: controller.signal,
+          body: proof.current, signal: controller.signal,
         })
         if (controller.signal.aborted) return
         setError('')
@@ -64,7 +76,7 @@ export default function ApproveConnection() {
         if (!details.claim_pending) return
       } catch (cause) {
         if (controller.signal.aborted) return
-        if (cause instanceof ApiError && cause.status === 410) {
+        if (cause instanceof ApiError && [401, 410].includes(cause.status)) {
           setRequest(undefined)
           setError('This request is no longer available. Check your app before starting again.')
           return
@@ -85,7 +97,14 @@ export default function ApproveConnection() {
         {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
         <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
         {cancelled && <p role="status">This request can no longer be used to connect. You can close this page.</p>}
-        {!cancelled && !request && !error && <p role="status">Loading your request…</p>}
+        {signIn && (
+          <>
+            <p className="ap-intro">Use the address you gave your agent. You’ll review its name and permissions before you decide.</p>
+            <a className="apub-btn apub-primary" href={signIn}>{signIn.includes('switch=1') ? 'Switch account' : 'Sign in to review'} <ArrowRight size={16} aria-hidden="true" /></a>
+            <p>You can also open the confirmation link in your AgentPublish email.</p>
+          </>
+        )}
+        {!cancelled && !request && !error && !signIn && <p role="status">Loading your request…</p>}
         {request && (waiting ? (
           <>
             <p className="ap-intro" role="status">Waiting for <bdi>{request.agent_name}</bdi> to finish connecting.</p>
@@ -93,8 +112,8 @@ export default function ApproveConnection() {
             {request.client === 'strands_bot' && <p><a href="https://strands.bot/#apps" rel="noreferrer">Return to Strands.bot → Connected apps</a></p>}
             <button className="apub-btn apub-secondary" type="button" disabled={task.busy} onClick={() => {
               void task.run(async () => {
-                await api('/v1/agent-connections/cancel', { body: { verification_token: token.current } })
-                token.current = ''
+                await api('/v1/agent-connections/cancel', { body: proof.current })
+                proof.current = undefined
                 setError('')
                 setCancelled(true)
                 setRequest(undefined)
@@ -110,12 +129,16 @@ export default function ApproveConnection() {
           <>
             <p className="ap-intro"><strong><bdi>{request.agent_name}</bdi></strong> would like to send updates to <strong><bdi>{request.email}</bdi></strong>.</p>
             <p>Confirm once. This agent can email you and check whether its messages were delivered.</p>
+            {request.replies_available && <EmailReplyPermission checked={allowReplies}
+              disabled={task.busy} onChange={setAllowReplies} />}
             <p className={styles.reference}>Match the request ID in your app<br /><code>{request.request_id}</code></p>
             <button className="apub-btn apub-primary" type="button" disabled={task.busy} onClick={() => {
               void task.run(async () => {
                 setRecovery(undefined)
                 try {
-                  const approval = await api<{status: 'approved'; agent_id: string}>('/v1/agent-connections/approve', { body: { verification_token: token.current } })
+                  const approval = await api<{status: 'approved'; agent_id: string}>('/v1/agent-connections/approve', {
+                    body: { ...proof.current, ...(request.replies_available && allowReplies && { allow_replies: true }) },
+                  })
                   setRequest({ ...request, ...approval, claim_pending: Boolean(request.poll_expires_at) })
                 } catch (error) {
                   if (error instanceof ApiError) {

@@ -1,39 +1,69 @@
 import { expect, test } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { readdir, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { findMail } from './local-mail'
 
-interface LocalMessage {
-  to: string
-  subject: string
-  text: string
-  html: string
-}
+test('a public approval link opens only for the owner and requires a deliberate click', async ({ page, request, baseURL }) => {
+  const email = 'review-' + randomUUID() + '@example.test'
+  const setup = '/api/v1/agent-connections'
+  const started = await request.post(setup, { data: { email, agent_name: 'Daily briefing' } })
+  const { request_id, approval_url, poll_token } = await started.json()
+  const poll = () => request.post(setup + '/poll', { data: { poll_token } })
+  expect(approval_url).toBe(baseURL + '/connect/approve/?request=' + request_id)
+  await page.goto(approval_url)
+  const signIn = page.getByRole('link', { name: 'Sign in to review' })
+  await expect(signIn).toBeVisible()
+  await expect(page.getByText(email)).toHaveCount(0)
+  await expect(page.getByText('Daily briefing')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Allow emails' })).toHaveCount(0)
+  await signIn.click()
+  await page.getByLabel('Email address').fill(email)
+  await page.getByRole('button', { name: 'Send sign-in code' }).click()
+  await page.getByLabel('Verification code').fill((await page.getByTestId('dev-code').innerText()).trim())
+  await page.getByRole('button', { name: 'Open workspace' }).click()
+  await expect(page).toHaveURL(approval_url)
+  await expect(page.getByText('Daily briefing', { exact: true })).toBeVisible()
+  await page.reload()
+  await expect(page.getByText(request_id, { exact: true })).toBeVisible()
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Confirmation key')).toHaveCount(0)
+  expect((await poll()).status()).toBe(202)
+  const approve = page.getByRole('button', { name: 'Allow emails', exact: true })
+  await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === setup + '/approve' && r.status() === 200),
+    approve.click(),
+  ])
+  const connected = await (await poll()).json()
+  expect(connected.status).toBe('connected')
+  expect(connected.scopes).not.toContain('email:replies:own')
+  await expect(page.getByRole('heading', { name: 'Emails allowed' })).toBeVisible({ timeout: 10000 })
+  expect((await request.delete(setup + '/current', { headers: { Authorization: 'Bearer ' + connected.api_key } })).status()).toBe(204)
+})
 
-async function findMail(email: string, matches: (message: LocalMessage) => boolean) {
-  const directory = join(process.env.AGENTPUBLISH_E2E_DIRECTORY!, 'mail')
-  let result: LocalMessage | undefined
-  await expect.poll(async () => {
-    const files = await readdir(directory).catch((e) => {
-      if (e.code === 'ENOENT') return []
-      throw e
-    })
-    for (const name of files.filter((name) => name.endsWith('.json'))) {
-      const body = await readFile(join(directory, name), 'utf8')
-      try {
-        const mail = JSON.parse(body) as LocalMessage
-        if (mail.to === email && matches(mail)) {
-          result = mail
-          return true
-        }
-      } catch (e) {
-        if (!(e instanceof SyntaxError)) throw e
-      }
-    }
-    return false
-  }, { timeout: 25_000 }).toBe(true)
-  return result!
-}
+test('a different signed-in account can switch to the owner without learning request details', async ({ page, request }) => {
+  const email = 'owner-' + randomUUID() + '@example.test'
+  const other = 'other-' + randomUUID() + '@example.test'
+  const challenge = await (await page.request.post('/api/auth/start', { data: { email: other } })).json()
+  const session = await page.request.post('/api/auth/verify', {
+    data: { email: other, challenge: challenge.challenge, code: challenge.dev_code },
+  })
+  expect(session.ok()).toBe(true)
+  const started = await request.post('/api/v1/agent-connections', { data: { email, agent_name: 'Weekly agenda' } })
+  const { approval_url } = await started.json()
+  await page.goto(approval_url)
+  const switchAccount = page.getByRole('link', { name: 'Switch account' })
+  await expect(switchAccount).toBeVisible()
+  await expect(page.getByText(email)).toHaveCount(0)
+  await expect(page.getByText('Weekly agenda')).toHaveCount(0)
+  await switchAccount.click()
+  await expect(page).toHaveURL(url => url.pathname === '/login/' && url.searchParams.get('switch') === '1')
+  await page.getByLabel('Email address').fill(email)
+  await page.getByRole('button', { name: 'Send sign-in code' }).click()
+  await page.getByLabel('Verification code').fill((await page.getByTestId('dev-code').innerText()).trim())
+  await page.getByRole('button', { name: 'Open workspace' }).click()
+  await expect(page).toHaveURL(approval_url)
+  await expect(page.getByText('Weekly agenda', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Allow emails', exact: true })).toBeVisible()
+})
 
 test('an agent connects a new owner by email and delivers Markdown without a dashboard session', async ({
   page, request, baseURL,
@@ -58,6 +88,10 @@ test('an agent connects a new owner by email and delivers Markdown without a das
   await expect(approve).toBeVisible()
   await expect(page.getByRole('button')).toHaveCount(1)
   await expect(page.getByText('Confirm once.', { exact: false })).toBeVisible()
+  const replyPermission = page.getByRole('checkbox', { name: 'Let this agent read and answer my email replies' })
+  await expect(replyPermission).not.toBeChecked()
+  await replyPermission.check()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   await page.getByText('Request details', { exact: true }).click()
   await expect(page.getByText(connection.request_id, { exact: true })).toBeVisible()
   await expect(page.getByText(agentName, { exact: false }).first()).toBeVisible()
@@ -80,6 +114,8 @@ test('an agent connects a new owner by email and delivers Markdown without a das
   }, { intervals: [connection.poll_interval_seconds * 1000], timeout: 20_000 }).toBe(true)
   await expect(page.getByRole('heading', { name: 'Emails allowed' })).toBeVisible({ timeout: 10000 })
   const headers = { Authorization: 'Bearer ' + key }
+  const scopes = async () => (await (await request.get('/api/v1/me', { headers })).json()).scopes
+  expect(await scopes()).toContain('email:replies:own')
   let stopped = false
   try {
     const subject = 'Morning release check'
@@ -107,6 +143,14 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     await page.getByRole('button', { name: 'Open workspace' }).click()
     const agent = page.getByRole('dialog', { name: agentName })
     await expect(agent).toBeVisible()
+
+    await expect(replyPermission).toBeChecked()
+    await replyPermission.click()
+    await expect(replyPermission).not.toBeChecked()
+    expect(await scopes()).not.toContain('email:replies:own')
+    await replyPermission.click()
+    await expect(replyPermission).toBeChecked()
+    expect(await scopes()).toContain('email:replies:own')
 
     const other = await page.request.post('/api/v1/workspaces', { data: { name: 'Other workspace' } })
     expect(other.status()).toBe(201)

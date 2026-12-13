@@ -58,6 +58,9 @@ export function localPath(value: string | null) {
   if (!value) return '/dashboard/'
   try {
     const url = new URL(value, location.origin)
+    if (url.origin === location.origin && url.pathname === '/connect/approve/' && !url.hash &&
+        /^\?request=[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(url.search))
+      return url.pathname + url.search
     return url.origin === location.origin &&
       ['/dashboard/', '/post/', '/invite/', '/channel/'].includes(url.pathname)
       ? url.pathname + url.search + url.hash

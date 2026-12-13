@@ -71,6 +71,10 @@
 .apub-home-faq h2 {
   font-size: clamp(1.65rem, 3vw, 2.4rem);
 }
+.apub-home-faq details a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .apub-site .apub-demo-report-link {
   display: inline-flex;
   align-items: center;

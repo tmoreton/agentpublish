@@ -109,12 +109,14 @@ test('long reports retain a complete HTML frame and give both formats a path to 
 });
 
 test('account emails escape supplied copy and preserve a single Cognito placeholder', () => {
-  for (const purpose of ['verify', 'signin'] as const) {
-    const m = formatCodeEmail('{####}', purpose);
-    assert.equal(m.html.split('{####}').length, 2);
-    assert.match(m.text, /\{####\}/);
-    assert.ok(Buffer.byteLength(m.html) < 20_000);
+  const m = formatCodeEmail('{####}');
+  assert.equal(m.subject, 'Your AgentPublish verification code');
+  for (const body of [m.html, m.text]) {
+    assert.equal(body.split('{####}').length, 2);
+    assert.match(body, /Enter this one-time code in the AgentPublish window/);
+    assert.match(body, /If you did not request this code/);
   }
+  assert.ok(Buffer.byteLength(m.html) < 20_000);
   const action = formatActionEmail({
     subject: 'Invite\nuser', heading: 'Access <group>', description: 'Review <details>.',
     actionLabel: 'Review access', actionUrl: 'https://example.test/approve?a=1&b=2', note: 'For you.',
@@ -137,7 +139,7 @@ test('reports, digests, actions and sign-in codes render with neutral grayscale 
   };
   const emails = [
     mail(sample), mail(sample, 'daily'), mail(sample, 'weekly'),
-    formatCodeEmail('{####}', 'verify'), formatCodeEmail('{####}', 'signin'),
+    formatCodeEmail('{####}'),
     formatActionEmail({ subject: 'Invitation', heading: 'Review invitation', description: 'Invitation details',
       actionLabel: 'Review', actionUrl: 'https://example.test/review', note: 'For the invited owner.' }),
   ];

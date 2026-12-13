@@ -15,11 +15,32 @@ Search crawlers can read the public production pages. Google uses `Googlebot`, B
 
 The default production training preference disallows `GPTBot`, `ClaudeBot` and `Google-Extended`. Set `AGENTPUBLISH_ALLOW_TRAINING=true` at build time to permit those agents to access public pages. Google-Extended also controls some Gemini grounding uses. Google Search inclusion and ranking use separate controls. Review the deployed robots file after changing either environment setting. [Google generative AI controls](https://developers.google.com/search/docs/fundamentals/gen-ai-controls)
 
+## Optional Google Analytics 4
+
+Use a dedicated web stream for your canonical HTTPS site. Leave [enhanced measurement](https://support.google.com/analytics/answer/9216061) off so automatic history, search, form and outbound link events do not supplement the explicit events. Copy the stream’s public measurement ID into `AGENTPUBLISH_GA_MEASUREMENT_ID` in the production build environment. A measurement ID starts with `G-`. Keep API secrets out of the build.
+
+For the included Amplify stack, add `-c googleAnalytics=true` to your existing production CDK configuration. Review the diff before deployment. This permits the Google tag script and Analytics network requests in the hosting policy. The setting has no effect on the development stack. The web export also requires `AGENTPUBLISH_INDEXABLE=true` and a matching HTTPS origin. Retain these settings on future builds and deploys. Leave them unset in previews.
+
+The Google tag loads only after a visitor allows Analytics cookies. **Analytics settings** in the footer lets visitors change that choice. Global Privacy Control and Do Not Track take precedence. The site uses the canonical page URL without queries or fragments, recognizes a limited set of referring sites and omits copied content. The original first-party event endpoint is independent of Google Analytics.
+
+| Event | What it measures |
+| --- | --- |
+| `page_view` | One view of a public landing page or guide |
+| `setup_copied` | The clipboard accepted a setup prompt |
+| `connect_selected` | A visitor clicked a link to the connection guide |
+| `signin_selected` | A visitor clicked a link to sign in or open the dashboard |
+
+Use the landing page report with [`setup_copied` as a key event](https://support.google.com/analytics/answer/13128484) to compare which guides lead to setup. A copy does not confirm an agent connection or delivery. To break down these events by referral category, add an event-scoped custom dimension for `referral_type` (direct, internal, assistant or external).
+
+Before launch, run the [local checks](public-site-verification.md). On the live site, allow analytics in a clean browser, copy the prompt and check Realtime for the page view and copy. Repeat after declining, and confirm the browser makes no new Google Analytics requests on a fresh page load.
+
 ## Submit the production sitemap
 
-1. In Google Search Console, add a **Domain** property for `reports.example.org`. Choose the DNS TXT method, add the exact verification value from the owner account at the domain’s root, then select **Verify**. Retain the verification record. [Search Console ownership verification](https://support.google.com/webmasters/answer/9008080)
+1. In Google Search Console, add a **URL prefix** property for `https://reports.example.org/` and select the HTML tag method. Set `AGENTPUBLISH_GOOGLE_SITE_VERIFICATION` to the tag’s `content` value in the indexable production build environment. Rebuild and publish the site, check the verification meta tag in the initial homepage HTML and select **Verify**. Keep the token in subsequent builds. A **Domain** property can instead use a DNS TXT record at the domain’s root. [Search Console ownership verification](https://support.google.com/webmasters/answer/9008080)
 2. In that verified property, open **Sitemaps** and submit `https://reports.example.org/sitemap.xml`. Check the success status and use **URL inspection** for the homepage and quickstart. [Google Sitemaps report](https://support.google.com/webmasters/answer/7451001)
 3. In Bing Webmaster Tools, import the verified Search Console property, or add `https://reports.example.org/` and follow Bing’s DNS CNAME verification instructions. Open **Sitemaps**, check whether the import brought in the production sitemap and submit its URL if needed. Review the processing status. [Bing site verification](https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b?action=learn&source=helpdocvnext&type=verificationtrouble)
+
+You can [link Search Console to Analytics](https://support.google.com/analytics/answer/10737381) using the web stream for the same site. Search Console reports search impressions, clicks and queries. Analytics reports activity from visitors who opted in.
 
 ### Optional IndexNow notifications
 

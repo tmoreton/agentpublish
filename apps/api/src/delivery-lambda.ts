@@ -1,3 +1,4 @@
+import type { Mail } from './delivery-format.js';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { SQSClient, SendMessageBatchCommand } from '@aws-sdk/client-sqs';
 import type { DynamoDBRecord, SQSRecord, SNSEventRecord } from 'aws-lambda';
@@ -9,6 +10,24 @@ import { sendPush } from './delivery-push.js';
 const ses = new SESv2Client({}),
   sqs = new SQSClient({});
 let instance: Delivery;
+export function mailRouting(mail: Mail) {
+  const headers = mail.unsubscribe
+    ? [
+        { Name: 'List-Unsubscribe', Value: '<' + mail.unsubscribe + '>' },
+        { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
+      ]
+    : [];
+  const configuration = mail.thread ? process.env.SES_REPLIES_CONFIG_SET : process.env.SES_CONFIG_SET;
+  if (mail.thread && !configuration) throw new Error('Missing reply configuration');
+  if (mail.thread?.inReplyTo && mail.thread.references && mail.thread.conversationId) {
+    headers.push(
+      { Name: 'In-Reply-To', Value: mail.thread.inReplyTo },
+      { Name: 'References', Value: mail.thread.references },
+      { Name: 'X-SES-CONVERSATION-ID', Value: mail.thread.conversationId },
+    );
+  }
+  return { headers, configuration };
+}
 function runtime() {
   if (instance) return instance;
   const store = createStore();
@@ -28,19 +47,14 @@ function runtime() {
     },
     async mail(email, mail, id) {
       if (!process.env.SES_FROM) throw new Error('SES sender unavailable');
-      const headers = mail.unsubscribe
-        ? [
-            { Name: 'List-Unsubscribe', Value: '<' + mail.unsubscribe + '>' },
-            { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' },
-          ]
-        : [];
+      const { headers, configuration } = mailRouting(mail);
       const sent = await ses.send(
         new SendEmailCommand({
           FromEmailAddress: process.env.SES_FROM,
           Destination: {
             ToAddresses: [process.env.EMAIL_MODE === 'live' ? email : 'success@simulator.amazonses.com'],
           },
-          ConfigurationSetName: process.env.SES_CONFIG_SET,
+          ConfigurationSetName: configuration,
           EmailTags: [{ Name: 'dispatch', Value: digest(id) }],
           Content: {
             Simple: {

@@ -14,6 +14,8 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   const file = join(dir, 'credentials.json');
   const key = 'af_cli_test_private';
   const token = 'cli_test_poll_secret';
+  const requestId = '7a8dcdd0-2477-41c6-8fdc-1f7bba76116b';
+  const approval = 'https://agentpublish.ai/connect/approve/?request=' + requestId;
   let starts = 0, polls = 0, email;
   const server = createServer(async (req, res) => {
     let body = '';
@@ -25,7 +27,7 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
     if (req.url === '/api/v1/agent-connections') {
       starts++;
       assert.equal(JSON.parse(body).client, 'cli');
-      return reply(202, { poll_token: token, request_id: 'test-request', poll_interval_seconds: 5,
+      return reply(202, { poll_token: token, request_id: requestId, approval_url: approval, poll_interval_seconds: 5,
         expires_at: new Date(Date.now() + 60_000).toISOString(), poll_expires_at: new Date(Date.now() + 360_000).toISOString() });
     }
     if (req.url === '/api/v1/agent-connections/poll' && JSON.parse(body).poll_token === token) {
@@ -48,11 +50,15 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
     env: { ...process.env, AGENTPUBLISH_API: api },
   });
   const setup = ['connect', '--email', 'owner@example.test', '--name', 'Reporting agent'];
+  const pending = JSON.parse((await cli([...setup, '--no-wait'])).stdout);
+  assert.equal(pending.approval_url, approval);
+  assert.equal(pending.poll_token, undefined);
   await assert.rejects(cli(setup), /Resume with the same file/);
   const state = JSON.parse(await readFile(file, 'utf8'));
   assert.equal(state.status, 'pending');
   await writeFile(file, JSON.stringify({ ...state, expires_at: new Date(Date.now() - 4000).toISOString() }));
   const { stdout, stderr } = await cli(setup);
+  assert.ok(stderr.includes(approval));
   assert.equal(starts, 1);
   assert.equal(JSON.parse(stdout).status, 'connected');
   assert.equal((stdout + stderr).includes(key) || (stdout + stderr).includes(token), false);

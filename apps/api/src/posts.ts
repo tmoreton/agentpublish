@@ -1,3 +1,4 @@
+import { findParent, replySubject, threadReplyInput, threadWrites, threads, type Parent } from './email-threads.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
@@ -109,6 +110,7 @@ export const publishInput = changes.extend({
   idempotency_key: z.string().trim().min(1).max(200).optional(),
 });
 export const posts = new Hono<Env>();
+posts.route('/', threads);
 function publicPost(post: Row) {
   const { idempotency_key, metadata, approved_key_id, approved_consent_id, approved_subscription_id,
     approved_recipient_id, ...body } = clean(post);
@@ -129,7 +131,7 @@ function sizeCheck(data: unknown) {
   if (Buffer.byteLength(JSON.stringify(data)) > 100_000)
     fail(413, 'post_too_large', 'Posts may contain up to 100 KB of data.');
 }
-async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false) {
+async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false, parent?: Parent) {
   const store = c.get('store');
   const { channel: ref, idempotency_key: bodyKey, ...bodyFields } = body;
   const fromHeader = c.req.header('Idempotency-Key');
@@ -172,12 +174,15 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
     created_at,
     idempotency_key,
     ...(agent.connection_key_id && { personal_recipient_id: channel.owner_id }),
+    ...(parent && { private_email_reply: true }),
     ...(target && { approved_key_id: key.id, approved_recipient_id: target.sub.subscriber_id,
       approved_subscription_id: target.sub.id, approved_consent_id: target.sub.consent_id }),
   };
   const refData = { post_id: id, channel_id: channel.id, created_at, ...(authorized && { test: testSend }) };
   const ik = idempotency_key ? 'idempotency:' + hash(idempotency_key) : undefined;
-  const fingerprint = hash(JSON.stringify(target ? [channel.id, fields, key.id, target.sub.consent_id] : [channel.id, fields]));
+  const fingerprint = hash(JSON.stringify(parent
+    ? [channel.id, fields, parent.thread.thread_id, parent.reply.id]
+    : target ? [channel.id, fields, key.id, target.sub.consent_id] : [channel.id, fields]));
   const outcome = await atomic(async () => {
     const [old, workspace, count, rate, agentCount] = await Promise.all([
       ik ? store.get(agent.pk, ik) : undefined,
@@ -224,6 +229,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
       guard(channel),
       guard(workspace),
       ...(target?.checks ?? []),
+      ...await threadWrites(store, agent, key, channel, post, parent),
       { put: post, if: 'absent' },
       create(channel.pk, sort, refData),
       create(agent.pk, sort, refData),
@@ -245,7 +251,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
       ...(await attachmentReferences(store, channel.id, agent.id, id, [], attachmentIds(body))),
     );
     // Keep the monitoring index compatible with scheduled agents. Tests still consume quota.
-    if (post.personal_recipient_id && !testSend)
+    if (post.personal_recipient_id && !testSend && !parent)
       ops.push(create(agent.pk, 'routine:' + created_at + ':' + id, refData));
     if (ik) ops.push(create(agent.pk, ik, { post_id: id, fingerprint }));
     await store.write(ops);
@@ -366,6 +372,18 @@ posts.post(
     );
   }),
 );
+posts.post('/v1/email/threads/:id/reply', measured(async c => {
+  const args = await input(c, threadReplyInput);
+  const { access, thread, post, reply } = await findParent(c, args.reply_id);
+  const { item } = await persistPost(c, {
+    channel: post.channel_id, title: replySubject(post.title), content: args.content,
+    content_format: args.format ?? 'markdown', idempotency_key: args.idempotency_key,
+  }, access, false, { thread, reply });
+  return c.json({
+    thread_id: post.id, message_id: item.id, status: 'queued',
+    status_url: '/v1/posts/' + item.id + '/delivery-status',
+  }, 202);
+}));
 posts.get('/v1/posts/:id/delivery-status', async (c) => {
   const store = c.get('store'), actor = await bearer(c),
     post = await required(store, postPk(c.req.param('id')));
@@ -404,6 +422,7 @@ posts.get('/v1/posts/:id/delivery-status', async (c) => {
 posts.get('/v1/posts/:id', async (c) => {
   const post = await required(c.get('store'), postPk(c.req.param('id'))),
     a = await resolveChannel(c, post.channel_id);
+  if (post.private_email_reply && a.agent) missing();
   return c.json(
     await renderPost(
       c,
@@ -450,11 +469,13 @@ async function channelPosts(c: Ctx, ch: Row, internal = false, shareId?: string)
       limit: limit(c),
     });
   const items = await Promise.all(
-    result.items.map(async (ref) =>
-      renderPost(c, await required(store, postPk(ref.post_id)), internal, shareId),
-    ),
+    result.items.map(async (ref) => {
+      const post = await required(store, postPk(ref.post_id));
+      if (post.private_email_reply && c.get('agentActor')) return;
+      return renderPost(c, post, internal, shareId);
+    }),
   );
-  return page(items, result.next);
+  return page(items.filter(Boolean), result.next);
 }
 posts.get('/v1/channels/:id/posts', async (c) => {
   const a = await resolveChannel(c, c.req.param('id'));

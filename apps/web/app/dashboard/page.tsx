@@ -4,6 +4,7 @@ import {
   BookOpen,
   Bot,
   ChevronRight,
+  ContactRound,
   Hash,
   Layers3,
   Menu,
@@ -20,10 +21,12 @@ import { Notice, PageEnd, usePages } from '../../components/ui'
 import { Feed } from '../../components/feed'
 import { ChannelList, ChannelPanel, Subscribers } from '../../components/channels'
 import { AgentList } from '../../components/agents'
+import { Contacts, contactUrl } from '../../components/contacts'
 import { Settings } from '../../components/settings'
 
 const sections = [
   ['feed', 'Feed', Rss],
+  ['contacts', 'Contacts', ContactRound],
   ['channels', 'Channels', Hash],
   ['agents', 'Agents', Bot],
   ['subscribers', 'Subscribers', Users],
@@ -35,6 +38,8 @@ function currentView() {
     view: sections.some(([k]) => p.get('view') === k) ? p.get('view')! : 'feed',
     channel: p.get('channel') || '',
     agent: p.get('view') === 'agents' ? p.get('agent') || '' : '',
+    contact: p.get('contact') || '',
+    conversation: p.get('conversation') || '',
   }
 }
 export default function Dashboard() {
@@ -45,6 +50,7 @@ export default function Dashboard() {
   const [view, setView] = useState('feed'),
     [channelId, setChannelId] = useState(''),
     [agentId, setAgentId] = useState(''),
+    [selection, setSelection] = useState({ contact: '', conversation: '' }),
     [menu, setMenu] = useState(false)
   const [detail, setDetail] = useState<Channel>(),
     [detailError, setDetailError] = useState(''),
@@ -67,7 +73,8 @@ export default function Dashboard() {
       setView(current.view)
       setChannelId(current.channel)
       setAgentId(current.agent)
-      if (current.agent) setId('')
+      setSelection({ contact: current.contact, conversation: current.conversation })
+      if (current.agent || current.view === 'contacts') setId('')
       setMenu(false)
     }
     change()
@@ -81,7 +88,8 @@ export default function Dashboard() {
       .then((me) => {
         if (ctl.signal.aborted) return
         setUser(me)
-        const wanted = currentView().agent ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
+        const current = currentView()
+        const wanted = current.agent || current.view === 'contacts' ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
         setId(me.workspaces.some((w) => w.id === wanted) ? wanted! : me.workspace_id)
       })
       .catch((e) => {
@@ -113,6 +121,7 @@ export default function Dashboard() {
     setView(next)
     setChannelId(channel)
     setAgentId('')
+    setSelection({ contact: '', conversation: '' })
     setMenu(false)
     history.pushState(
       null,
@@ -124,6 +133,11 @@ export default function Dashboard() {
     )
     window.scrollTo(0, 0)
   }
+  function openContact(contact = '', conversation = '') {
+    setSelection({ contact, conversation })
+    history.pushState(null, '', contactUrl(contact, conversation))
+    window.scrollTo(0, 0)
+  }
   function choose(next: string) {
     sessionStorage.setItem('agentfeed.workspace', next)
     setId(next)
@@ -131,6 +145,7 @@ export default function Dashboard() {
     navigate('feed')
   }
   const canManage = !!workspace && ['owner', 'administrator', 'admin'].includes(workspace.role)
+  const personalOwner = workspace?.id === user?.workspace_id && workspace?.role === 'owner'
   return (
     <div className="ap ap-shell">
       <header className="ap-mobile">
@@ -170,7 +185,7 @@ export default function Dashboard() {
           </div>
         </div>
         <nav aria-label="Workspace">
-          {sections.map(([k, label, Icon]) => (
+          {sections.filter(([k]) => k !== 'contacts' || personalOwner).map(([k, label, Icon]) => (
             <a
               key={k}
               href={'/dashboard/?view=' + k}
@@ -222,10 +237,14 @@ export default function Dashboard() {
               )}
               {view === 'agents' && canManage && (
                 <AgentList workspace={workspace.id} channels={channels.data} canManage={canManage}
+                  personalOwner={personalOwner}
                   agentId={agentId} onCloseAgent={() => {
                     setAgentId('')
                     history.replaceState(null, '', '/dashboard/?view=agents')
                   }} />
+              )}
+              {view === 'contacts' && personalOwner && (
+                <Contacts workspace={workspace.id} email={user.email} {...selection} open={openContact} />
               )}
               {view === 'agents' && !canManage && <p>Workspace administrators manage agents.</p>}
               {view === 'channels' &&

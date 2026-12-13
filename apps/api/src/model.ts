@@ -147,11 +147,42 @@ export const approvedEmailScopes = ['email:send:approved', 'delivery:read:own'] 
 export const credentialScopes = [...scopeNames, ...personalEmailScopes, 'email:send:approved'] as const;
 export type RecipientGrant = { id: string; consent_id: string };
 
-export function effectiveScopes(agent: Row, stored: string[]): string[] {
-  if (!agent.connection_key_id) return stored;
+// Only the owner can grant this permission to the key issued at approval.
+// It is never a default, a legacy scope alias or a choice on a new key.
+export const contactScope = 'contacts:communicate';
+export const personalReplyScope = 'email:replies:own';
+export const emailRepliesAvailable = () =>
+  process.env.EMAIL_REPLIES === 'true' || (!process.env.TABLE_NAME && process.env.EMAIL_REPLIES !== 'false');
+
+export function canEnableEmailReplies(agent: Row, key?: Row): boolean {
+  return emailRepliesAvailable() && originalConnection(agent, key);
+}
+export function originalConnection(agent: Row, key?: Row) {
+  return !!agent.connection_key_id && !!key && !key.approved_recipients &&
+    agent.connection_key_id === key.id && agent.id === key.agent_id && agent.workspace_id === key.workspace_id &&
+    key.scopes.includes('email:send:personal') && personalKeyStatus(agent, key) === 'active';
+}
+
+export function effectiveScopes(agent: Row, key: Row): string[] {
+  const stored: string[] = key.scopes;
+  if (!agent.connection_key_id) return stored.filter(scope => scope !== personalReplyScope && scope !== contactScope);
   // Honor narrower keys previously issued on the same mailbox-approved agent.
-  return personalEmailScopes.filter((scope) => stored.includes(scope) ||
+  const scopes: string[] = personalEmailScopes.filter((scope) => stored.includes(scope) ||
     stored.includes(scope === 'email:send:personal' ? 'publish' : 'read'));
+  if (agent.reply_epoch && canEnableEmailReplies(agent, key)) scopes.push(personalReplyScope);
+  if (agent.contact_epoch && originalConnection(agent, key)) scopes.push(contactScope);
+  return scopes;
+}
+
+export function personalKeyStatus(agent: Row, key?: Row): 'active' | 'revoked' | 'expired' {
+  if (agent.status !== 'active' || !key || key.status === 'revoked') return 'revoked';
+  if (key.status === 'expired') return 'expired';
+  if (key.status !== 'active') return 'revoked';
+  if (key.expires_at != null) {
+    const expiry = typeof key.expires_at === 'number' ? key.expires_at : Date.parse(key.expires_at);
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) return 'expired';
+  }
+  return 'active';
 }
 
 // Authentication looks up the hashed secret. Agent owners list and revoke it by ID.
@@ -336,8 +367,9 @@ export function audit(
 }
 export async function authenticateAgent(store: Store, token: string, expectedResource?: string) {
   let credentialHash = hash(token);
+  let grant: Row | undefined;
   if (token.startsWith('af_oat_')) {
-    const grant = await store.get('OAUTH#TOKEN#' + credentialHash, 'META');
+    grant = await store.get('OAUTH#TOKEN#' + credentialHash, 'META');
     if (!grant || grant.expires_at <= Date.now()) unauthorized();
     if (expectedResource && (grant.resource ?? directMcpResource()) !== expectedResource) unauthorized();
     credentialHash = grant.credential_hash;
@@ -348,7 +380,12 @@ export async function authenticateAgent(store: Store, token: string, expectedRes
   if (!agent || agent.status !== 'active' || key.workspace_id !== agent.workspace_id)
     unauthorized();
   const workspace = await required(store, wsPk(agent.workspace_id));
-  return { agent, workspace, key: { ...key, scopes: effectiveScopes(agent, key.scopes) } as Row };
+  const scopes = effectiveScopes(agent, key);
+  // OAuth consent predating this opt-in cannot gain access to private mail.
+  const granted = !grant ? scopes : scopes.filter(scope =>
+    (scope !== personalReplyScope || grant.reply_epoch === agent.reply_epoch) &&
+    (scope !== contactScope || grant.contact_epoch === agent.contact_epoch));
+  return { agent, workspace, key: { ...key, scopes: granted } as Row };
 }
 export async function bearer(c: Ctx) {
   const cached = c.get('agentActor');
@@ -371,6 +408,14 @@ export async function bearer(c: Ctx) {
     if (method === 'POST' && path === '/v1/email/send') scope(actor.key, 'email:send:personal');
     else if (method === 'GET' && /^\/v1\/posts\/[^/]+\/delivery-status$/.test(path))
       scope(actor.key, 'delivery:read:own');
+    else if ((method === 'GET' && (path === '/v1/email/inbox' || /^\/v1\/email\/threads\/[^/]+$/.test(path))) ||
+             (method === 'POST' && /^\/v1\/email\/threads\/[^/]+\/(?:reply|replies\/[^/]+\/acknowledge)$/.test(path)))
+      scope(actor.key, personalReplyScope);
+    else if ((method === 'GET' && (['/v1/contacts', '/v1/messages'].includes(path) ||
+               /^\/v1\/conversations\/[^/]+$/.test(path))) ||
+             (method === 'POST' && (path === '/v1/conversations' ||
+               /^\/v1\/conversations\/[^/]+\/(messages|drafts)$/.test(path) ||
+               /^\/v1\/messages\/[^/]+\/acknowledge$/.test(path)))) scope(actor.key, contactScope);
     else if (!(method === 'GET' && path === '/v1/me') &&
              !(method === 'DELETE' && path === '/v1/agent-connections/current')) denied();
   }

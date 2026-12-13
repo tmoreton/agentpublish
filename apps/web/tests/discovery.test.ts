@@ -7,7 +7,7 @@ import { GET as skill } from '../app/skills/agentpublish/SKILL.md/route'
 import { GET as openapi } from '../app/openapi.json/route'
 import { GET as manifest } from '../app/server.json/route'
 import { crawlerRules, publicSitemap } from '../lib/public-site/crawlers'
-import { homeTitle, origin, url } from '../lib/public-site/meta'
+import { homeDescription, homeTitle, origin, publicMeta, url } from '../lib/public-site/meta'
 import { guides } from '../lib/public-site/registry'
 import { readFileSync } from 'node:fs'
 
@@ -29,6 +29,22 @@ test('previews advertise no public pages and disallow all crawlers, including tr
   assert.deepEqual(publicSitemap(false), [])
   for (const allowTraining of [true, false]) {
     assert.deepEqual(crawlerRules(false, allowTraining), { rules: { userAgent: '*', disallow: '/' } })
+  }
+})
+
+test('canonical and social metadata agree and include the site name once', () => {
+  const titles = new Set<string>()
+  for (const page of [{ path: '/', title: homeTitle, description: homeDescription }, ...guides]) {
+    const meta = publicMeta(page.path, page.title, page.description)
+    const title = (meta.title as { absolute: string }).absolute
+    assert.equal(title.match(/\bAgentPublish\b/g)?.length, 1, title)
+    assert.equal(titles.has(title), false, title)
+    titles.add(title)
+    assert.equal(meta.alternates?.canonical, url(page.path))
+    assert.equal(meta.openGraph?.url, url(page.path))
+    assert.equal(meta.openGraph?.title, title)
+    assert.equal(meta.twitter?.title, title)
+    assert.equal(meta.openGraph?.description, page.description)
   }
 })
 
@@ -67,7 +83,7 @@ test('public text routes work without a session and mirror the registry', async 
     assert.ok(complete.includes(guide.description), guide.path)
     for (const { code } of guide.sections) if (code) assert.ok(complete.includes(code), guide.path)
   }
-  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md']) {
+  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md', '/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/daily-digests']) {
     assert.ok(index.includes('](' + url(path) + ')'), path)
   }
   assert.ok(instructions.includes('Source: ' + url('/docs/agents')))
@@ -88,13 +104,34 @@ test('public text routes work without a session and mirror the registry', async 
     for (const path of ['/v1/agent-connections', '/v1/agent-connections/approve-code', '/v1/agent-connections/poll', '/v1/email/send']) {
       assert.ok(doc.includes(path) && spec.paths[path].post, 'missing documented operation ' + path)
     }
-    for (const field of ['request_id', 'poll_token', 'api_key', 'idempotency_key', 'status_url']) {
+    for (const field of ['request_id', 'approval_url', 'poll_token', 'api_key', 'idempotency_key', 'status_url']) {
       assert.ok(doc.includes(field), 'agent needs the documented field ' + field)
     }
   }
   for (const body of [index, complete, instructions, portable]) {
     assert.doesNotMatch(body, /\baf_[A-Za-z0-9_-]{43}\b|\baf_oat_[A-Za-z0-9_-]{30,}\b/)
   }
+})
+
+test('agent instructions pair contact tools with public REST operations', async () => {
+  const instructions = await agent().text()
+  const spec = await openapi().json()
+  for (const [tool, method, path] of [
+    ['list_contacts', 'GET', '/v1/contacts'],
+    ['send_message', 'POST', '/v1/conversations'],
+    ['get_messages', 'GET', '/v1/messages'],
+    ['get_conversation', 'GET', '/v1/conversations/{id}'],
+    ['respond_to_message', 'POST', '/v1/conversations/{id}/messages'],
+    ['request_approval', 'POST', '/v1/conversations/{id}/drafts'],
+    ['acknowledge_message', 'POST', '/v1/messages/{id}/acknowledge'],
+  ]) {
+    assert.ok(instructions.includes(tool), tool)
+    assert.ok(instructions.includes(method + ' ' + path), path)
+    assert.ok(spec.paths[path][method.toLowerCase()], path)
+  }
+  assert.equal(spec.paths['/v1/contacts'].post, undefined, 'only people can invite contacts')
+  assert.ok(instructions.includes('contacts:communicate'))
+  assert.ok(instructions.includes('pending_approval'))
 })
 
 test('personal email instructions lead with sending and checking the same receipt', async () => {

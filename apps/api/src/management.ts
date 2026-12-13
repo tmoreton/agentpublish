@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
+import { ownedConnection } from './agent-connections.js';
 import type { Store, Row, Op } from './store.js';
 import { prepareInvitation } from './audience.js';
 import { grantRecipients } from './approved-recipients.js';
@@ -10,6 +11,7 @@ import {
   atomic,
   audit,
   bearer,
+  canEnableEmailReplies,
   channelPk,
   clean,
   create,
@@ -17,6 +19,7 @@ import {
   defaultLimits,
   denied,
   description,
+  emailRepliesAvailable,
   fail,
   frequency,
   full,
@@ -355,7 +358,8 @@ async function checkChannels(store: Store, workspace: Row, ids: string[] = []) {
 }
 async function agentView(store: Store, a: Row) {
   const ref = (await store.query(a.pk, { prefix: 'post:', limit: 1, reverse: true })).items[0];
-  return { ...clean(a), last_activity_at: ref?.created_at ?? null };
+  const { reply_epoch, contact_epoch, contact_count, ...fields } = clean(a);
+  return { ...fields, last_activity_at: ref?.created_at ?? null };
 }
 management.get('/v1/agents', async (c) => {
   const { workspace, store } = await membership(c, 'admin');
@@ -411,6 +415,34 @@ management.get('/v1/agents/:id', async (c) => {
   if (agent.workspace_id !== workspace.id) missing();
   return c.json(await agentView(store, agent));
 });
+management.get('/v1/agents/:id/connection-status', async (c) => {
+  const { store, agent } = await ownedConnection(c, c.req.param('id'));
+  const original = await store.get(agent.pk, 'cred:' + agent.connection_key_id);
+  const replies_available = canEnableEmailReplies(agent, original);
+  return c.json({ replies_available, allow_replies: replies_available && !!agent.reply_epoch });
+});
+management.put('/v1/agents/:id/email-replies', async (c) => {
+  if (!emailRepliesAvailable()) missing();
+  const { allow_replies } = await input(c, z.strictObject({ allow_replies: z.boolean() }));
+  await atomic(async () => {
+    const { store, agent, workspace, account, member, channel, user } = await ownedConnection(c, c.req.param('id'));
+    const checks = [guard(workspace), guard(account), guard(member), guard(channel)];
+    if (allow_replies) {
+      const original = await store.get(agent.pk, 'cred:' + agent.connection_key_id);
+      const key = original && await profile(store, 'key:' + original.credential_hash);
+      if (!original || !key || !canEnableEmailReplies(agent, original) || !canEnableEmailReplies(agent, key))
+        fail(409, 'replies_unavailable', 'Reconnect this agent to enable email replies.');
+      checks.push(guard(original), guard(key));
+    }
+    if (!!agent.reply_epoch === allow_replies) return;
+    await store.write([
+      ...checks,
+      update(agent, { reply_epoch: allow_replies ? uid() : null }),
+      audit(workspace.id, user.id, allow_replies ? 'agent.replies.enable' : 'agent.replies.disable', agent.id),
+    ]);
+  });
+  return c.json({ allow_replies });
+});
 management.patch('/v1/agents/:id', async (c) => {
   const body = await input(c, agentSchema.partial()),
     { agent, workspace, user, member, store } = await manageAgent(c, c.req.param('id'));
@@ -430,7 +462,7 @@ management.delete('/v1/agents/:id', async (c) => {
   if (agent.status === 'active')
     await store.write([
       guard(member),
-      update(agent, { status: 'revoked', revoked_at: now() }),
+      update(agent, { status: 'revoked', revoked_at: now(), ...(agent.connection_key_id && { reply_epoch: null }) }),
       update(workspace, { agent_count: workspace.agent_count - 1 }),
       audit(workspace.id, user.id, 'agent.revoke', agent.id),
     ]);
@@ -443,7 +475,7 @@ management.get('/v1/agents/:id/credentials', async (c) => {
     page(
       refs.items.map((r) => {
         const { credential_hash, ...rest } = clean(r);
-        return { ...rest, scopes: effectiveScopes(agent, r.scopes) };
+        return { ...rest, scopes: effectiveScopes(agent, r) };
       }),
       refs.next,
     ),
@@ -495,6 +527,7 @@ management.delete('/v1/agents/:id/credentials/:keyId', async (c) => {
       guard(member),
       update(info, fields),
       update(key, fields),
+      ...(agent.connection_key_id === info.id ? [update(agent, { reply_epoch: null })] : []),
       audit(workspace.id, user.id, 'credential.revoke', info.id),
     ]);
   }

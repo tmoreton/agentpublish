@@ -14,6 +14,10 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID] [--test] [--wait]
   agentpublish recipients [--cursor CURSOR]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
+  agentpublish inbox [--cursor CURSOR]
+  agentpublish thread THREAD_ID [--cursor CURSOR]
+  agentpublish reply THREAD_ID REPLY_ID --file answer.md --idempotency-key KEY [--wait]
+  agentpublish acknowledge-email THREAD_ID REPLY_ID
   agentpublish disconnect
   agentpublish channels
   agentpublish profile
@@ -27,6 +31,8 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
 The confirm command reads the approval code from standard input.
+Private email commands require the owner's reply permission. Use --file - to read an answer from stdin.
+Use acknowledge-email after handling the reply. The thread retains its history.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
 Use --file - for JSON on standard input. List commands accept --cursor.
 Use --credential-file PATH after connecting. Set AGENTPUBLISH_API for a custom
@@ -148,6 +154,38 @@ async function run() {
     case 'delivery':
       result = await delivery(first, cursor);
       break;
+    case 'inbox':
+      result = await request('v1/email/inbox' + cursor);
+      break;
+    case 'thread':
+      result = await request('v1/email/threads/' + id(first) + cursor);
+      break;
+    case 'acknowledge-email':
+      result = await request('v1/email/threads/' + id(first) + '/replies/' + id(second) + '/acknowledge', 'POST', {});
+      break;
+    case 'reply': {
+      if (values.channel !== undefined || values['recipient-id'] !== undefined ||
+          values.title !== undefined || values.test)
+        throw Error('Replies use the original recipient and subject and cannot be marked as tests.');
+      const route = 'v1/email/threads/' + id(first) + '/reply';
+      const reply_id = required(second, 'reply ID');
+      const idempotency_key = required(values['idempotency-key'], '--idempotency-key');
+      const path = required(values.file, '--file');
+      const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
+      try {
+        result = await request(route, 'POST', { reply_id, content, format: 'markdown', idempotency_key },
+          AbortSignal.timeout(20_000));
+      } catch (error) {
+        if (error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500)
+          throw Error('The reply may have been queued. Retry with the same content and idempotency key.');
+        throw error;
+      }
+      if (values.wait) {
+        console.error('Reply queued. Checking delivery for ' + result.message_id + '.');
+        result = { ...result, ...await delivery(result.message_id) };
+      }
+      break;
+    }
     case 'email': {
       const path = required(values.file, '--file'),
         subject = required(values.title, '--title'),

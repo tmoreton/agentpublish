@@ -45,7 +45,7 @@ test('visitors can preview use cases, choose an integration and copy setup instr
   await quickstart.goto('/docs/quickstart/')
   await expect(quickstart.locator('#agent-prompt blockquote')).toHaveText(setupPrompt)
   await quickstart.close()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get emails fromany AI agent.')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get emails from any AI agent.')
   for (const [label, subject] of [
     ['Research agent', 'Today’s research brief'],
     ['Client reporting', 'Your weekly project update'],
@@ -124,6 +124,11 @@ test('documentation, navigation and the setup guide are available without JavaSc
   const integrationGuides = page.getByRole('navigation', { name: 'Integration guides' })
   await integrationGuides.getByRole('link', { name: 'CLI', exact: true }).click()
   await expect(page).toHaveURL(/\/docs\/cli\/$/)
+  await page.goto('/')
+  await page.getByRole('link', { name: 'CLI', exact: true }).click()
+  await expect(page).toHaveURL(/\/connect\/#cli$/)
+  await expect(page.locator('#cli')).toBeVisible()
+  await expect(page.locator('#cli')).toHaveAttribute('href', '/docs/cli/')
   await page.goto('/')
   await page.getByRole('link', { name: 'View setup prompt' }).click()
   await expect(page).toHaveURL(/\/docs\/quickstart\/#agent-prompt$/)

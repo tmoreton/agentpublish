@@ -1,12 +1,13 @@
+import type { ThreadHeaders } from './email-threads.js';
 import { emailFrame, emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
 import { renderReportContent } from './email-content.js';
 import type { Row } from './store.js';
 
-export type Mail = { subject: string; text: string; html?: string; unsubscribe?: string };
+export type Mail = { subject: string; text: string; html?: string; unsubscribe?: string; thread?: ThreadHeaders };
 export type Item = { post: Row; channel: Row; sub: Row };
 export const origin = () => (process.env.PUBLIC_ORIGIN || 'http://localhost:3000').replace(/\/$/, '');
 
-export function formatMail(items: Item[], frequency: string, unsubscribe: string): Mail {
+export function formatMail(items: Item[], frequency: string, unsubscribe: string, thread?: ThreadHeaders): Mail {
   const first = items[0];
   const instant = frequency === 'instant';
   const subject = instant
@@ -61,12 +62,18 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
       text.push(url);
     }
   }
+  if (personal && thread) {
+    const notice = 'Reply to this email to send a private message to ' + first.post.agent_name + '.';
+    sections.push('<p style="font-size:14px;color:#444">' + escape(notice) + '</p>');
+    text.push(notice);
+  }
   text.push((personal ? manageLabel : 'Manage delivery preferences') + ': ' + manage, unsubscribeLabel + ': ' + unsubscribe);
   return {
     subject: mailSubject(subject),
     text: text.filter(Boolean).join('\n\n'),
     html: emailFrame(subject, context, sections.join(''), footer),
     unsubscribe,
+    ...(personal && thread && { thread }),
   };
 }
 

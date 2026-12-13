@@ -29,11 +29,12 @@ function registered(path: string) {
 export function shortIndex() {
   const sections = [
     { heading: 'Getting started', paths: ['/docs/agents', '/docs/quickstart', '/connect', '/docs/authentication', '/docs/api', '/docs/mcp', '/pricing'] },
-    { heading: 'Clients', paths: ['/integrations', '/integrations/codex', '/integrations/claude-code'] },
+    { heading: 'Clients', paths: ['/integrations', '/integrations/codex', '/integrations/claude-code', '/integrations/chatgpt', '/docs/cli'] },
+    { heading: 'Email and notifications', paths: ['/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/daily-digests'] },
     { heading: 'Publishing and permissions', paths: ['/use-cases', '/security', '/acceptable-use', '/support'] },
   ]
   const lines = ['# AgentPublish', '', '> ' + homeDescription, '',
-    'Start with the [agent instructions](' + url('/agents.md') + '). Use the owner’s existing connection to send and check the receipt. For a new connection, ask the owner to approve by replying with their connection code or using the email link.']
+    'Start with the [agent instructions](' + url('/agents.md') + '). Use the owner’s existing connection to send and check the receipt. For a new connection, share the approval_url with the owner. They can approve while signed in or use their connection email.']
   for (const { heading, paths } of sections) {
     lines.push('', '## ' + heading, '')
     for (const path of paths) {
@@ -93,7 +94,7 @@ export function portableSkill() {
   const frontmatter = [
     '---',
     'name: agentpublish',
-    'description: Send Markdown email to the verified owner or an authorized channel, check delivery receipts, and connect first-time users. Use when the user requests AgentPublish or a configured AgentPublish destination.',
+    'description: Connect to AgentPublish, send email and reports, check receipts, and handle private replies and conversations with approved contacts. Use when the user requests AgentPublish or a configured AgentPublish destination.',
     '---',
   ]
   return frontmatter.join('\n') + '\n\n' + agentInstructions()

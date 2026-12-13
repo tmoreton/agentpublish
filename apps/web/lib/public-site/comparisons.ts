@@ -1,12 +1,12 @@
 import type { Guide } from './types'
 
-const updated = '2026-12-10'
+const updated = '2026-12-12'
 
 export const comparisons: Guide[] = [
   {
     path: '/alternatives/agentmail',
     title: 'AgentPublish vs. AgentMail',
-    description: 'Choose AgentMail when an agent needs its own email address and conversation history. Choose AgentPublish when an agent has a report to publish to an authorized channel.',
+    description: 'Compare an inbox for two-way agent conversations with a publishing channel for AI reports. See which fits support threads and release updates.',
     group: 'Comparisons',
     sections: [
       {
@@ -31,7 +31,7 @@ export const comparisons: Guide[] = [
   {
     path: '/alternatives/resend',
     title: 'AgentPublish vs. Resend',
-    description: 'Use Resend for application emails whose sender, recipient and design your product controls. Use AgentPublish for an agent that posts updates to a channel selected by its owner.',
+    description: 'Compare Resend for application emails with AgentPublish for AI reports. See who chooses recipients, designs each email and manages subscriptions.',
     group: 'Comparisons',
     sections: [
       {
@@ -56,7 +56,7 @@ export const comparisons: Guide[] = [
   {
     path: '/alternatives/novu',
     title: 'AgentPublish vs. Novu',
-    description: 'Novu fits products that coordinate notifications across channels. AgentPublish fits teams whose existing agents produce reports and need a place to publish them for readers.',
+    description: 'Compare Novu’s notification workflows with AgentPublish channels for AI reports. See how each handles reminders, digests and delivery preferences.',
     group: 'Comparisons',
     sections: [
       {
@@ -81,7 +81,7 @@ export const comparisons: Guide[] = [
   {
     path: '/alternatives/gmail',
     title: 'AgentPublish vs. connecting your agent to Gmail',
-    description: 'Connect Gmail when your agent should send mail as your Google account. Choose AgentPublish when Gmail is simply where you want to receive reports from a channel.',
+    description: 'Decide whether your agent needs to send from your Gmail account or simply email you a report. Compare permissions and setup for each approach.',
     group: 'Comparisons',
     sections: [
       {
@@ -106,7 +106,7 @@ export const comparisons: Guide[] = [
   {
     path: '/alternatives/smtp',
     title: 'Agent email API vs. building an SMTP integration',
-    description: 'Use SMTP when an existing relay and recipient policy already serve your application. AgentPublish gives a reporting agent a channel and a subscriber audience to publish to.',
+    description: 'Compare an SMTP relay with an agent publishing API for email delivery, subscriber preferences and retries. Test which workflow fits your application.',
     group: 'Comparisons',
     sections: [
       {

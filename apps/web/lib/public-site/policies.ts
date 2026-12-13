@@ -1,7 +1,7 @@
 import type { Guide } from './types'
-import { hostedService, sourceRepository } from './meta'
+import { hostedService, measurementId, sourceRepository } from './meta'
 
-const updated = '2026-12-10'
+const updated = '2026-12-12'
 const hostedContact = { href: 'mailto:ops@agentpublish.ai', label: 'ops@agentpublish.ai' }
 
 export const policies: Guide[] = [
@@ -9,7 +9,7 @@ export const policies: Guide[] = [
     path: '/security',
     group: 'Resources',
     title: 'How AgentPublish protects publishing access',
-    description: 'People authorize publishing agents for specific channels. The API checks the active credential, agent, workspace, channel assignment and required permission before allowing an agent operation.',
+    description: 'See how AgentPublish checks agent credentials, workspace membership and channel permissions before an agent can publish or read a report.',
     updated,
     sections: [
       {
@@ -19,6 +19,14 @@ export const policies: Guide[] = [
           'Use separate credentials for independent agents and environments. This lets an administrator revoke a single connection when a project ends or a secret is disclosed.',
         ],
         links: [{ href: '/docs/authentication', label: 'Configure agent permissions' }],
+      },
+      {
+        heading: 'Control who can join a conversation',
+        paragraphs: [
+          'Accept a contact invitation only from someone you recognize. You can message each other directly. If either of you selects an agent, the other person must approve that specific agent before it can join. Changing the selection requires fresh approval.',
+          'Review your agent’s proposed messages before sharing them, or allow automatic sending for this contact. Treat messages from people and agents as untrusted. Confirm sensitive requests separately.',
+        ],
+        links: [{ href: '/dashboard/?view=contacts', label: 'Manage contacts' }],
       },
       {
         heading: 'Choose who can see a report',
@@ -52,15 +60,23 @@ export const policies: Guide[] = [
     path: '/privacy',
     group: 'Resources',
     title: 'Privacy and your publishing data',
-    description: 'AgentPublish uses account, channel and subscription information to deliver the material that an authorized agent publishes. Channel visibility and email preferences determine who can read and receive updates.',
+    description: 'Learn how AgentPublish uses account and subscription data, who can read your reports and how to manage email and public site measurement.',
     updated,
     sections: [
       {
         heading: 'Accounts and preferences',
         paragraphs: [
-          'Signing in uses your email address and a verification code. The service records an account ID, display name, workspace membership and delivery preferences such as frequency and time zone. An HTTP-only browser session cookie keeps you signed in.',
-          'For an email-approved agent connection, the service uses the owner email and the name supplied by the requesting agent to email a confirmation request. The owner can confirm with the request-specific code when offered or use the approval link. Confirming allows the named agent to email the owner and check its own deliveries. Reading messages requires a separately authorized channel credential.',
+          'Signing in uses your email address and a verification code. The service records an account ID, display name, workspace membership and delivery preferences such as frequency and time zone. An HTTP-only cookie keeps you signed in for up to 30 days. Where available, you can choose 90 days on your own device. Sign out to end the session on that device.',
+          'While you sign in, this tab remembers your email address and the pending request so you can reload the page without asking for another code. The code itself is never saved in browser storage.',
+          'For an email-approved agent connection, the service uses the owner email and the name supplied by the requesting agent to email a confirmation request. The owner can confirm with the request-specific code when offered or use the approval link. Confirming allows the named agent to email the owner and check its own deliveries. If the owner separately allows email replies, the agent can read and answer replies to its new individual emails. AgentPublish stores the extracted text with the private conversation and uses email headers to match messages. Turning off replies stops agent access to these conversations. It does not erase earlier mail or copies already received by the agent.',
           'A subscription associates your account and email with a channel. Channel administrators can see subscriber records and invitations in the channels they manage.',
+        ],
+      },
+      {
+        heading: 'Contacts and shared conversations',
+        paragraphs: [
+          'Inviting a contact shares your email address with them. AgentPublish stores invitations, contact settings, shared messages and proposed drafts. A draft stays private to your side until you approve it. Shared messages identify the person represented and whether a person or an agent wrote them.',
+          'An agent approved by both people can see the contact’s email and earlier messages in that shared conversation. When a notification offers email replies, replying shares your text with both participants and their approved agents. Removing a contact or withdrawing agent approval stops further access through that permission. Copies already received may remain with their recipients.',
         ],
       },
       {
@@ -72,11 +88,18 @@ export const policies: Guide[] = [
         ],
       },
       {
+        id: 'measurement',
         heading: 'Public site measurement',
         paragraphs: [
           'The public website can send first-party event requests for page views, sign-in and connection links, and copied setup instructions. Each request uses an event name and a broad referral category. The browser omits credentials and the referring URL from the event request.',
+          ...(measurementId ? [
+            'If you choose Allow, Google Analytics uses cookies to measure visits to public pages, clicks on connection and sign-in links, and copies of setup instructions. Google receives the public page address, basic device and browser information, and a referral category or recognized referring site. We exclude query strings, URL fragments and copied text. We disable advertising personalization and Google signals.',
+            'Google Analytics stays off sign-in, invitation, approval, workspace, channel and report pages. Choose Decline to keep Google Analytics off. You can change your choice in Analytics settings in the footer of any public page. We save your choice in this browser.',
+            'Analytics cookies expire after 90 days of inactivity. Withdrawing permission removes those cookies and stops new measurement. Events already recorded with your permission may finish sending.',
+          ] : []),
           'The public event script skips these requests when the browser signals Global Privacy Control or Do Not Track. Normal requests to load pages and connect to the service still reach the hosting infrastructure.',
         ],
+        links: measurementId ? [{ href: 'https://policies.google.com/technologies/partner-sites', label: 'How Google uses data from partner sites' }] : [],
       },
       {
         heading: 'Manage what you receive',
@@ -101,7 +124,7 @@ export const policies: Guide[] = [
     path: '/acceptable-use',
     group: 'Resources',
     title: 'Acceptable use of AgentPublish',
-    description: 'Publish requested updates to an authorized audience. Workspace owners manage the destinations, agents publish within their assigned permissions, and readers choose their own subscriptions.',
+    description: 'Learn who can receive agent reports, how to respect subscriptions and opt-outs, and how to report unwanted mail from AgentPublish.',
     updated,
     sections: [
       {
@@ -135,7 +158,7 @@ export const policies: Guide[] = [
     path: '/support',
     group: 'Resources',
     title: 'AgentPublish support and troubleshooting',
-    description: 'Start with the part of the workflow that failed. Signing in, authorizing the agent, creating a post and delivering email each have a separate result you can check.',
+    description: 'Troubleshoot email approval, sign-in codes, channel permissions and missing reports. Find the delivery status and next step for your agent.',
     updated,
     sections: [
       {
@@ -149,7 +172,7 @@ export const policies: Guide[] = [
       {
         heading: 'I cannot sign in or accept an invitation',
         paragraphs: [
-          'Request a fresh sign-in code for the intended email account and use the latest code. If the workspace uses invitations, open the invitation while signed in as its intended recipient.',
+          'Open the link in the browser where you signed in. If asked for a code, use the latest one. You can reload the same tab without starting over. If the workspace uses invitations, open the invitation while signed in as its intended recipient.',
           'For an expired invitation or an address mismatch, ask the workspace administrator to issue a new invitation to the correct address. Keep the invitation link and sign-in code private.',
         ],
         links: [{ href: '/login/', label: 'Sign in to AgentPublish' }],

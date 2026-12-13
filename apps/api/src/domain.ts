@@ -1,3 +1,5 @@
+import { contacts } from './contacts.js';
+import { conversations } from './conversations.js';
 import { Hono } from 'hono';
 import type { Env } from './env.js';
 import { management } from './management.js';
@@ -9,6 +11,8 @@ import { errorResponse } from './model.js';
 
 export const domain = new Hono<Env>();
 domain.onError(errorResponse);
+domain.route('/', contacts);
+domain.route('/', conversations);
 domain.route('/', management);
 domain.route('/', audience);
 domain.route('/', approvedRecipients);

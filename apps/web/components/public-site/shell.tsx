@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Menu } from 'lucide-react'
 import { PublicMetrics } from './metrics'
-import { sourceRepository } from '../../lib/public-site/meta'
+import { measurementId, sourceRepository, url } from '../../lib/public-site/meta'
 import './public.css'
 
 export function Wordmark() {
@@ -58,19 +58,18 @@ const policies = [
   ['Acceptable use', '/acceptable-use/'],
 ]
 
-export function PublicShell({ children, path = '/', workspace = false }: {
+export function PublicShell({ children, path, workspace = false }: {
   children: ReactNode
   path?: string
   workspace?: boolean
 }) {
   const links = navigation.map(([name, href]) => (
-    <a key={href} href={href} aria-current={path + '/' === href ? 'page' : path.startsWith(href) ? 'location' : undefined}>
+    <a key={href} href={href} aria-current={path + '/' === href ? 'page' : path?.startsWith(href) ? 'location' : undefined}>
       {name}
     </a>
   ))
   return (
     <div className="apub-site">
-      {!workspace && <PublicMetrics />}
       <header className="apub-header">
         <div className="apub-wrap apub-header-inner">
           <Wordmark />
@@ -118,6 +117,7 @@ export function PublicShell({ children, path = '/', workspace = false }: {
         </div>
         <nav aria-label="Policies" className="apub-wrap apub-footer-policies">
           {policies.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+          {path && !workspace && <PublicMetrics canonical={url(path)} measurementId={measurementId} />}
         </nav>
       </footer>
     </div>

@@ -7,8 +7,8 @@ import { suppressKey } from './delivery-receipts.js';
 import { connectionEmailName } from './email-frame.js';
 import type { Env } from './env.js';
 import {
-  agentPk, atomic, audit, bearer, channelPk, create, denied, fail, full, guard, hash, input,
-  effectiveScopes, newAgentCredential, now, personalEmailScopes as scopes, profile, provisionUser, required, secret, uid, unauthorized, update, userPk, wsPk,
+  agentPk, atomic, audit, bearer, channelPk, create, denied, emailRepliesAvailable, fail, full, guard, hash, human, input,
+  effectiveScopes, membership, missing, newAgentCredential, now, personalEmailScopes as scopes, profile, provisionUser, required, secret, site, uid, unauthorized, update, userPk, wsPk, type Ctx,
 } from './model.js';
 import type { Row, Store } from './store.js';
 
@@ -19,7 +19,11 @@ export const connectionRequestInput = z.strictObject({
   client: z.enum(['chat', 'cli', 'strands_bot']).optional(),
 });
 export const connectionPollInput = z.strictObject({ poll_token: tokenField });
-export const connectionReviewInput = z.strictObject({ verification_token: tokenField });
+const emailProof = z.strictObject({ verification_token: tokenField });
+const sessionProof = z.strictObject({ request_id: z.uuid() });
+const permissions = { allow_replies: z.boolean().optional() };
+export const connectionReviewInput = z.union([emailProof, sessionProof]);
+export const connectionApprovalInput = z.union([emailProof.extend(permissions), sessionProof.extend(permissions)]);
 export const connectionCodeInput = z.strictObject({ poll_token: tokenField, code: z.string().regex(/^[0-9]{8}$/) });
 const lifetime = 15 * 60;
 const pickupGrace = 5 * 60;
@@ -28,6 +32,8 @@ const codeDigest = (poll: string, code: string) =>
   createHmac('sha256', poll).update('AgentPublish connection approval\0' + code).digest();
 const pollKey = (token: string) => 'agent-connection:' + hash(token);
 const verifyKey = (token: string) => 'connection-approval:' + hash(token);
+// The public request ID locates a request only within the signed-in address.
+const ownerKey = (email: string, id: string) => 'connection-owner:' + hash(JSON.stringify([email, id]));
 // Only a live request with its private seed AND the caller's polling secret can recover the key.
 const issuedKey = (poll: string, seed: string) =>
   'af_' + createHmac('sha256', seed).update('AgentPublish connection key\0' + poll).digest('base64url');
@@ -37,13 +43,51 @@ async function fresh(store: Store, pk: string) {
   if (!request || request.status === 'cancelled' || request.ttl * 1000 <= Date.now()) gone();
   return request;
 }
-async function forReview(store: Store, token: string) {
-  const ref = await fresh(store, verifyKey(token));
-  return fresh(store, ref.request_pk);
+type SessionOwner = Awaited<ReturnType<typeof personalOwner>> & { binding: Row };
+async function forReview(c: Ctx, proof: z.infer<typeof connectionReviewInput>): Promise<{ request: Row; session?: SessionOwner }> {
+  const store = c.get('store');
+  if ('verification_token' in proof) {
+    const ref = await fresh(store, verifyKey(proof.verification_token));
+    return { request: await fresh(store, ref.request_pk) };
+  }
+  const user = human(c), email = user.email.toLowerCase();
+  const ref = await fresh(store, ownerKey(email, proof.request_id));
+  const request = await fresh(store, ref.request_pk);
+  if (request.request_id !== proof.request_id || request.email !== email ||
+      (request.existing_subject && request.existing_subject !== user.id) ||
+      (request.approved_by && request.approved_by !== user.id)) gone();
+  const [binding, deleted] = await Promise.all([
+    profile(store, 'email:' + hash(email)), profile(store, 'auth:deleted:' + user.id),
+  ]);
+  if (!binding || binding.user_id !== user.id || deleted?.deleted_at >= request.created) gone();
+  const owner = await personalOwner(c);
+  if (owner.account.id !== user.id || owner.account.email !== email ||
+      (request.workspace_id && request.workspace_id !== owner.workspace.id) ||
+      (request.channel_id && request.channel_id !== owner.channel.id)) gone();
+  return { request, session: { ...owner, binding } };
 }
 async function onboardingAllowed(store: Store, email: string, binding?: Row) {
   const open = (process.env.PUBLIC_AGENT_ONBOARDING ?? (usingCognito() ? 'false' : 'true')) === 'true';
   return open || Boolean(binding) || await hasSignupInvitation(store, email);
+}
+
+async function personalOwner(c: Ctx) {
+  const ctx = await membership(c, 'owner');
+  const { store, user, workspace } = ctx;
+  const account = await required(store, userPk(user.id));
+  if (workspace.id !== account.workspace_id || workspace.personal_channel_id !== account.personal_channel_id) missing();
+  const channel = await required(store, channelPk(account.personal_channel_id));
+  if (channel.owner_id !== user.id || channel.workspace_id !== workspace.id ||
+      channel.purpose !== 'personal_inbox' || channel.visibility !== 'private') missing();
+  return { ...ctx, account, channel };
+}
+
+export async function ownedConnection(c: Ctx, id: string) {
+  const ctx = await personalOwner(c);
+  const agent = await required(ctx.store, agentPk(id));
+  if (!agent.connection_key_id || agent.workspace_id !== ctx.workspace.id ||
+      agent.channel_ids?.length !== 1 || agent.channel_ids[0] !== ctx.channel.id) missing();
+  return { ...ctx, agent };
 }
 
 export const agentConnections = new Hono<Env>();
@@ -76,56 +120,62 @@ agentConnections.post('/', async (c) => {
   if (sendInvitation) {
     ops.push(
       create(verifyKey(verification), 'meta', { request_pk: pk, ttl: ttl + pickupGrace }),
+      create(ownerKey(email, request_id), 'meta', { request_pk: pk, ttl: ttl + pickupGrace }),
       create('outbox', 'connection:' + request_id, {
         kind: 'agent_connection', request_pk: pk, verification_token: verification, approval_code: code, ttl,
       }),
     );
   }
   await store.write(ops);
-  return c.json({ status: 'pending', poll_token: poll, request_id, expires_at, poll_expires_at,
+  const approval_url = site() + '/connect/approve/?request=' + request_id;
+  return c.json({ status: 'pending', poll_token: poll, request_id, approval_url, expires_at, poll_expires_at,
     approval_methods, poll_interval_seconds: 5 }, 202);
 });
 
 agentConnections.post('/review', async (c) => {
-  const { verification_token } = await input(c, connectionReviewInput);
-  const { email, agent_name, agent_id, request_id, expires_at, status, claim_pending, poll_expires_at, client } =
-    await forReview(c.get('store'), verification_token);
-  return c.json({ email, agent_name, request_id, expires_at, poll_expires_at, scopes, status,
+  const { request } = await forReview(c, await input(c, connectionReviewInput));
+  const { email, agent_name, agent_id, request_id, expires_at, status, claim_pending, poll_expires_at, client } = request;
+  return c.json({ email, agent_name, request_id, expires_at, poll_expires_at, scopes, status, replies_available: emailRepliesAvailable(),
     ...(client === 'strands_bot' && { client }),
     ...(status === 'approved' && { agent_id, claim_pending: Boolean(claim_pending) }) });
 });
 
 agentConnections.post('/cancel', async (c) => {
-  const { verification_token } = await input(c, connectionReviewInput);
+  const proof = await input(c, connectionReviewInput);
   const store = c.get('store');
   await atomic(async () => {
-    const request = await forReview(store, verification_token);
+    const { request, session } = await forReview(c, proof);
     if (request.status === 'approved' && !request.claim_pending)
       fail(409, 'already_connected', 'The agent already connected. Revoke it in the dashboard.');
-    await store.write([update(request, { status: 'cancelled' })]);
+    const guards = session ? [session.binding, session.account, session.member, session.workspace, session.channel].map(guard) : [];
+    await store.write([...guards, update(request, { status: 'cancelled' })]);
   });
   return c.body(null, 204);
 });
 
-async function approve(store: Store, request: Row) {
+async function approve(store: Store, request: Row, allowReplies = false, session?: SessionOwner) {
   if (request.status === 'approved') return request.agent_id as string;
+  if (allowReplies && !emailRepliesAvailable())
+    fail(409, 'replies_unavailable', 'Email replies are unavailable. Clear the reply option to allow email delivery only.');
   const emailPk = 'email:' + hash(request.email);
   const suppressionPk = suppressKey(request.email);
   const [binding, suppression] = await Promise.all([profile(store, emailPk), profile(store, suppressionPk)]);
   if (suppression) deliverySuppressed();
   if (!await onboardingAllowed(store, request.email, binding)) gone();
   if (request.existing_subject && binding?.user_id !== request.existing_subject) gone();
-  const user = await identityForApprovedEmail(request.email, binding?.user_id);
+  if (session && binding?.user_id !== session.user.id) gone();
+  const user = session ? { id: session.user.id, email: request.email }
+    : await identityForApprovedEmail(request.email, binding?.user_id);
   const tombstonePk = 'auth:deleted:' + user.id;
   const tombstone = await profile(store, tombstonePk);
   if (tombstone?.deleted_at >= request.created) gone();
-  await provisionUser(store, user);
-  return authorize(store, request, user, false);
+  if (!session) await provisionUser(store, user);
+  return authorize(store, request, user, false, allowReplies, session);
 }
 
 // Consent reserves an ID but no key or quota. Only the holder of the polling
 // secret can activate it, under the same owner and delivery guards as approval.
-async function authorize(store: Store, request: Row, user: { id: string; email: string }, claim: boolean) {
+async function authorize(store: Store, request: Row, user: { id: string; email: string }, claim: boolean, allowReplies = false, session?: SessionOwner) {
   const emailPk = 'email:' + hash(request.email), suppressionPk = suppressKey(request.email);
   const tombstonePk = 'auth:deleted:' + user.id;
   return atomic(async () => {
@@ -136,6 +186,7 @@ async function authorize(store: Store, request: Row, user: { id: string; email: 
       profile(store, emailPk), required(store, userPk(user.id)), profile(store, tombstonePk),
     ]);
     if (owner?.user_id !== user.id || account.email !== user.email || deleted?.deleted_at >= current.created) gone();
+    if (session && (account.workspace_id !== session.workspace.id || account.personal_channel_id !== session.channel.id)) gone();
     const [workspace, channel, member, sub, suppressed] = await Promise.all([
       required(store, wsPk(account.workspace_id)), required(store, channelPk(account.personal_channel_id)),
       store.get(wsPk(account.workspace_id), 'member:' + user.id),
@@ -161,7 +212,7 @@ async function authorize(store: Store, request: Row, user: { id: string; email: 
       await store.write([
         ...guards, guard(workspace),
         update(current, { status: 'approved', approved_by: user.id, agent_id: agentId,
-          channel_id: channel.id, workspace_id: workspace.id, claim_pending: true,
+          channel_id: channel.id, workspace_id: workspace.id, claim_pending: true, allow_replies: allowReplies,
           ttl: current.ttl + pickupGrace }),
         audit(workspace.id, user.id, 'agent.connection.approve', agentId),
       ]);
@@ -179,10 +230,12 @@ async function authorize(store: Store, request: Row, user: { id: string; email: 
       update(workspace, { agent_count: workspace.agent_count + 1 }),
       create(agentPk(agentId), 'meta', { id: agentId, name: current.agent_name, description: '',
         integration_type: 'rest', workspace_id: workspace.id, channel_ids: [channel.id],
-        status: 'active', created_at, connection_key_id: credential.id }),
+        status: 'active', created_at, connection_key_id: credential.id,
+        reply_epoch: current.allow_replies ? uid() : null }),
       create(workspace.pk, 'agent:' + agentId, { agent_id: agentId }),
       ...writes,
       audit(workspace.id, user.id, 'agent.connection.claim', agentId),
+      ...(current.allow_replies ? [audit(workspace.id, user.id, 'agent.replies.enable', agentId)] : []),
       update(current, { claim_pending: false }),
     ]);
     return agentId;
@@ -194,9 +247,9 @@ function deliverySuppressed(): never {
 }
 
 agentConnections.post('/approve', async (c) => {
-  const { verification_token } = await input(c, connectionReviewInput);
-  const store = c.get('store');
-  const agent_id = await approve(store, await forReview(store, verification_token));
+  const body = await input(c, connectionApprovalInput);
+  const { request, session } = await forReview(c, body);
+  const agent_id = await approve(c.get('store'), request, body.allow_replies, session);
   return c.json({ status: 'approved', agent_id });
 });
 
@@ -237,7 +290,7 @@ agentConnections.post('/poll', async (c) => {
   ]);
   if (key?.status !== 'active' || agent?.status !== 'active') gone();
   return c.json({ status: 'connected', api_key: issuedKey(poll_token, request.credential_seed), agent_id: request.agent_id,
-    channel_id: request.channel_id, scopes: effectiveScopes(agent, key.scopes) });
+    channel_id: request.channel_id, scopes: effectiveScopes(agent, key) });
 });
 
 agentConnections.delete('/current', async (c) => {
@@ -252,7 +305,7 @@ agentConnections.delete('/current', async (c) => {
     if (!credential || credential.credential_hash !== key.pk.slice('key:'.length)) denied();
     const revoked = { status: 'revoked', revoked_at: now() };
     await store.write([
-      update(key, revoked), update(credential, revoked), update(agent, revoked),
+      update(key, revoked), update(credential, revoked), update(agent, { ...revoked, reply_epoch: null }),
       update(workspace, { agent_count: workspace.agent_count - 1 }),
       audit(workspace.id, agent.id, 'agent.connection.revoke', agent.id),
     ]);

@@ -92,7 +92,7 @@ export function ConnectPicker() {
           </>
         ) : (
           <nav className="apub-setup-links" aria-label="Integration guides">
-            {methods.map((item) => <a key={item.id} href={item.guide}>{item.name}</a>)}
+            {methods.map((item) => <a key={item.id} id={item.id} href={item.guide}>{item.name}</a>)}
           </nav>
         )}
         <nav className="apub-setup-links" aria-label="Integration resources">

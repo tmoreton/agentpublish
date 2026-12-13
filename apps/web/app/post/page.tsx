@@ -121,7 +121,7 @@ export default function PostPage() {
       {needsLogin && (
         <a
           className="ap-button"
-          href={'/login/?next=' + encodeURIComponent(location.pathname + location.search)}
+          href={'/login/?switch=1&next=' + encodeURIComponent(location.pathname + location.search)}
         >
           Sign in to your account
         </a>

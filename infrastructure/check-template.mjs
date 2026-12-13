@@ -19,14 +19,88 @@ const [client] = props('AWS::Cognito::UserPoolClient');
 assert.equal(client.GenerateSecret, true);
 assert.deepEqual(client.ExplicitAuthFlows, ['ALLOW_USER_AUTH']);
 assert.equal(client.RefreshTokenRotation.Feature, 'ENABLED');
+const remembered = props('AWS::Lambda::Function').some(fn => fn.Environment?.Variables?.TRUSTED_DEVICES === 'true');
+assert.equal(client.RefreshTokenValidity, remembered ? 90 : 30);
+assert.equal(client.AuthSessionValidity ?? 3, remembered ? 10 : 3);
 const [pool] = props('AWS::Cognito::UserPool');
 assert.equal(pool.UserPoolTier, 'ESSENTIALS');
 assert.deepEqual(pool.Policies.SignInPolicy.AllowedFirstAuthFactors, ['PASSWORD', 'EMAIL_OTP']);
+const branded = process.argv.includes('--branded-sign-in-emails');
+assert.equal(pool.MfaConfiguration, branded ? 'OPTIONAL' : 'OFF');
+assert.deepEqual(pool.EnabledMfas, branded ? ['EMAIL_OTP'] : undefined);
+if (branded) assert.equal(pool.EmailConfiguration?.EmailSendingAccount, 'DEVELOPER');
+if (pool.EmailConfiguration?.EmailSendingAccount === 'DEVELOPER') {
+  const verification = pool.VerificationMessageTemplate;
+  assert.equal(verification.DefaultEmailOption, 'CONFIRM_WITH_CODE');
+  assert.equal(verification.EmailSubject, 'Your AgentPublish verification code');
+  assert.equal(verification.EmailMessage.split('{####}').length, 2);
+  assert.equal(pool.EmailAuthenticationSubject, verification.EmailSubject);
+  assert.equal(pool.EmailAuthenticationMessage, verification.EmailMessage);
+}
 const functions = props('AWS::Lambda::Function');
-assert.equal(functions.length, 2);
-assert.ok(functions.every((f) => f.Runtime === 'nodejs24.x' && f.ReservedConcurrentExecutions > 0));
-const consumer = functions.find((f) => f.Environment.Variables.QUEUE_URL);
+const replies = process.argv.includes('--email-replies');
+const appFunctions = functions.filter((f) => f.Environment?.Variables.TABLE_NAME);
+assert.equal(functions.length, replies ? 5 : 2);
+assert.equal(appFunctions.length, replies ? 3 : 2);
+assert.ok(appFunctions.every((f) => f.Runtime === 'nodejs24.x' && f.ReservedConcurrentExecutions > 0));
+assert.ok(appFunctions.every((f) => f.Environment.Variables.EMAIL_REPLIES === (replies ? 'true' : undefined)));
+const consumer = appFunctions.find((f) => f.Environment.Variables.QUEUE_URL);
 assert.ok(consumer);
+const mail = consumer.Environment.Variables;
+const destinations = props('AWS::SES::ConfigurationSetEventDestination');
+assert.equal(destinations.length, replies ? 2 : 1);
+assert.equal(props('AWS::SES::ConfigurationSet').length, destinations.length);
+assert.deepEqual(destinations.map(d => d.ConfigurationSetName),
+  replies ? [mail.SES_CONFIG_SET, mail.SES_REPLIES_CONFIG_SET] : [mail.SES_CONFIG_SET]);
+for (const destination of destinations) {
+  assert.deepEqual(destination.EventDestination, destinations[0].EventDestination);
+  assert.deepEqual(destination.EventDestination.MatchingEventTypes, ['DELIVERY', 'BOUNCE', 'COMPLAINT', 'REJECT']);
+}
+assert.equal(props('AWS::SES::MailManagerRuleSet').length, replies ? 1 : 0);
+assert.equal(props('Custom::EmailThreading').length, replies ? 1 : 0);
+assert.equal(props('AWS::SES::MailManagerArchive').length, 0);
+assert.equal(props('AWS::SES::MailManagerIngressPoint').length, 0);
+if (replies) {
+  const [threading] = props('Custom::EmailThreading');
+  const { Reply, MessageThreading } = threading;
+  assert.equal(mail.EMAIL_MODE, 'live');
+  assert.equal(Reply.FromEmailAddress, mail.SES_FROM);
+  assert.notDeepEqual(mail.SES_CONFIG_SET, mail.SES_REPLIES_CONFIG_SET);
+  assert.deepEqual(Reply.ConfigurationSetName, mail.SES_REPLIES_CONFIG_SET);
+  assert.equal(MessageThreading.Status, 'ENABLED');
+  assert.deepEqual(MessageThreading.ReplyRuleSetArn, { 'Fn::GetAtt': [threading.RuleSetId['Fn::GetAtt'][0], 'RuleSetArn'] });
+  const lookup = arn => template.Resources[arn['Fn::GetAtt'][0]].Properties;
+  const engine = lookup(Reply.Engine.Lambda.FunctionArn);
+  assert.ok(appFunctions.includes(engine));
+  const role = lookup(Reply.RoleArn);
+  const [trust] = role.AssumeRolePolicyDocument.Statement;
+  assert.equal(trust.Principal.Service, 'ses.amazonaws.com');
+  assert.ok(trust.Condition.StringEquals['aws:SourceAccount']);
+  assert.deepEqual(trust.Condition.ArnEquals['aws:SourceArn'], MessageThreading.ReplyRuleSetArn);
+  const [invoke, send] = role.Policies[0].PolicyDocument.Statement;
+  assert.equal(invoke.Action, 'lambda:InvokeFunction');
+  assert.deepEqual(invoke.Resource, Reply.Engine.Lambda.FunctionArn);
+  assert.deepEqual(send.Action, ['ses:SendEmail', 'ses:SendRawEmail']);
+  assert.equal(send.Condition.StringEquals['ses:FromAddress'], mail.SES_FROM);
+  const policies = props('AWS::IAM::Policy');
+  const statements = fn => policies.filter(p => p.Roles.some(r => r.Ref === fn.Role['Fn::GetAtt'][0]))
+    .flatMap(p => p.PolicyDocument.Statement);
+  const setupUpdates = policies.flatMap(p => p.PolicyDocument.Statement)
+    .filter(s => s.Action === 'ses:UpdateConfigurationSet');
+  assert.equal(setupUpdates.length, 1);
+  assert.deepEqual(setupUpdates[0].Resource, [send.Resource[1], MessageThreading.ReplyRuleSetArn]);
+  const engineActions = statements(engine).flatMap(s => s.Action);
+  assert.ok(engineActions.includes('dynamodb:PutItem') && engineActions.every(a => a.startsWith('dynamodb:')));
+  const workerSend = statements(consumer).find(s => s.Action === 'ses:SendEmail');
+  assert.equal(workerSend.Condition.StringEquals['ses:FromAddress'], mail.SES_FROM);
+  assert.equal(workerSend.Resource.length, 3);
+  assert.deepEqual(workerSend.Resource[2], send.Resource[1]);
+  const feedback = props('AWS::SNS::TopicPolicy').flatMap(p => p.PolicyDocument.Statement)
+    .find(s => s.Principal.Service === 'ses.amazonaws.com');
+  assert.deepEqual(feedback.Condition.ArnEquals['AWS:SourceArn'], workerSend.Resource.slice(1));
+} else {
+  assert.equal(mail.SES_REPLIES_CONFIG_SET, undefined);
+}
 assert.ok(props('AWS::SQS::Queue').some((q) => q.RedrivePolicy?.maxReceiveCount === 8));
 assert.ok(
   props('AWS::Lambda::EventSourceMapping').some((e) =>
@@ -41,6 +115,14 @@ assert.ok(
 const [site] = props('AWS::Amplify::App');
 assert.equal(site.CacheConfig.Type, 'AMPLIFY_MANAGED');
 assert.ok(site.CustomHeaders.includes('no-store'));
+if (process.argv.includes('--google-analytics')) {
+  assert.equal(site.Name, 'AgentPublish-prod');
+  assert.match(site.CustomHeaders, /script-src 'self' 'unsafe-inline' https:\/\/www\.googletagmanager\.com\/gtag\/js;/);
+  assert.match(site.CustomHeaders, /connect-src [^;]+https:\/\/\*\.google-analytics\.com/);
+  assert.doesNotMatch(site.CustomHeaders, /doubleclick|googleadservices|unsafe-eval/);
+} else {
+  assert.doesNotMatch(site.CustomHeaders, /google-analytics|googletagmanager|analytics\.google/);
+}
 const rules = site.CustomRules;
 const genericProxy = rules.findIndex((r) => r.Source === '/api/<*>' && r.Status === '200');
 const mcp = rules.findIndex((r) => r.Source === '/api/mcp' && r.Status === '200');

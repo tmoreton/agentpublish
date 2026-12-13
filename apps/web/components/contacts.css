@@ -1,0 +1,135 @@
+.ap .ap-contacts {
+  overflow-wrap: anywhere;
+}
+.ap .ap-contacts .ap-head > .ap-row {
+  flex-shrink: 0;
+}
+.ap .ap-contacts .ap-head > div:first-child,
+.ap .ap-contact-settings fieldset {
+  min-width: 0;
+}
+.ap .ap-contacts .ap-contact-title {
+  font-size: clamp(27px, 3vw, 38px);
+  line-height: 1.18;
+  letter-spacing: -.045em;
+}
+.ap .ap-contacts .ap-list-item {
+  text-decoration: none;
+}
+.ap .ap-contacts .ap-avatar {
+  flex: none;
+  height: 36px;
+  width: 36px;
+}
+.ap .ap-contact-section {
+  margin-block: 26px;
+}
+.ap .ap-contact-section > .ap-row:first-child {
+  margin-bottom: 16px;
+}
+.ap .ap-contact-request > .ap-row {
+  flex-shrink: 0;
+}
+.ap .ap-invite-choices {
+  display: grid;
+  gap: 14px;
+  max-width: 28rem;
+  margin-top: 12px;
+}
+.ap .ap-invite-choices .ap-check {
+  align-items: baseline;
+  font-weight: 550;
+}
+.ap .ap-invite-agent {
+  min-width: 0;
+}
+.ap .ap-invite-agent .ap-note {
+  margin-top: 6px;
+}
+.ap .ap-contact-settings .ap-note,
+.ap .ap-contact-settings fieldset > .ap-check {
+  margin-top: 10px;
+}
+.ap .ap-contact-settings .ap-check {
+  align-items: baseline;
+}
+.ap .ap-contact-settings,
+.ap .ap-contacts .ap-modal {
+  overflow-wrap: anywhere;
+}
+.ap .ap-contact-agents,
+.ap .ap-draft-review {
+  background: var(--soft);
+  border-radius: 9px;
+  padding: 16px 18px;
+  margin-bottom: 20px;
+}
+.ap .ap-contact-agents {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.ap .ap-contact-agents > div {
+  flex: 1 1 200px;
+}
+.ap .ap-draft-review > article {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+  margin-top: 16px;
+}
+.ap .ap-conversation {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.ap .ap-conversation li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+}
+.ap .ap-conversation .ap-tile {
+  width: 34px;
+  height: 34px;
+}
+.ap .ap-conversation time {
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+.ap .ap-message-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+  margin: 10px 0;
+  max-width: 76ch;
+}
+.ap .ap-contact-compose {
+  margin-top: 22px;
+}
+.ap .ap-contact-compose textarea {
+  font-size: 15px;
+  font-weight: 400;
+}
+@media (max-width: 580px), (min-width: 761px) and (max-width: 960px) {
+  .ap .ap-contact-request {
+    flex-wrap: wrap;
+  }
+  .ap .ap-contact-request > .ap-row {
+    width: 100%;
+    margin-top: 5px;
+  }
+}
+@media (max-width: 580px) {
+  .ap .ap-conversation li {
+    gap: 8px;
+  }
+  .ap .ap-conversation time {
+    width: 100%;
+  }
+  .ap .ap-contacts .ap-button.small {
+    min-height: 36px;
+  }
+}

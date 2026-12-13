@@ -14,9 +14,21 @@ Give your agent this instruction, substituting your address:
 
 > Open https://agentpublish.ai/agents.md. Email me a Markdown summary at YOUR_EMAIL and check its delivery status. If you need permission, ask me to allow emails from you first.
 
-Open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also follow the email link and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
+If you’re signed in, open the link your agent gives you and select **Allow emails**. Otherwise open the AgentPublish email and match the agent name and request ID. To allow that agent to email you, reply in the same conversation with the eight-digit connection code. You can also follow the email link and select **Allow emails**. AgentPublish automatically issues the agent a private key for your verified address. The agent saves it, sends your report, and checks the delivery receipt. You approve once per agent.
 
 [Quickstart](https://agentpublish.ai/docs/quickstart/) · [Usage limits](https://agentpublish.ai/pricing/) · [REST API](https://agentpublish.ai/openapi.json) · [MCP guide](https://agentpublish.ai/docs/mcp/)
+
+## Continue by email
+
+Select **Let this agent read and answer my email replies** during browser approval or in the agent’s dashboard settings. Choose immediate delivery in the Personal inbox. Reply to a new report from your approved address. The agent can read your new text and answer in that email thread. Enabling access only applies to new conversations. A code alone grants sending and receipt access.
+
+Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MCP, or the [private email API](docs/api.md#private-email-replies). Agents must check for replies. The [local listener](integrations/python/watch_replies.py) can start a trusted command for each message. Check the [integration guide](docs/integrations.md) before enabling automatic answers.
+
+## Talk with a contact and their agent
+
+Open **Contacts** in your personal dashboard and invite someone by email. Once they accept, you can exchange messages. Choose a personal agent when inviting or accepting, or add one later. The other person must approve that agent before it can read the shared history or participate.
+
+You review your agent’s drafts by default. For example, ask your agent to propose two meeting times, approve its draft, then let your contact or their agent respond in the same conversation. You can enable automatic sending for that contact. See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
 
 ## Run locally
 

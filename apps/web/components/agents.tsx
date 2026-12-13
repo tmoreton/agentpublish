@@ -4,6 +4,7 @@ import { ArrowRight, Bot, KeyRound, Plus } from 'lucide-react'
 import { api, ApiError, messageOf, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Credential, Post } from '../lib/types'
 import { CopyButton, Empty, Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
+import { EmailReplyPermission } from './email-reply-permission'
 
 function Setup({
   credential,
@@ -250,16 +251,49 @@ function AgentForm({
     </form>
   )
 }
+function ReplySettings({ agentId, workspace }: { agentId: string; workspace: string }) {
+  const [status, setStatus] = useState<{ replies_available: boolean; allow_replies: boolean }>()
+  const [error, setError] = useState('')
+  const task = useAction()
+  const path = '/v1/agents/' + encodeURIComponent(agentId)
+  useEffect(() => {
+    const controller = new AbortController()
+    api<{ replies_available: boolean; allow_replies: boolean }>(path + '/connection-status', {
+      workspace, signal: controller.signal,
+    }).then(result => {
+      if (!controller.signal.aborted) setStatus(result)
+    }).catch(e => {
+      if (!controller.signal.aborted) setError(messageOf(e))
+    })
+    return () => controller.abort()
+  }, [path, workspace])
+  if (error) return <Notice>{error}</Notice>
+  if (!status?.replies_available) return null
+  return <>
+    <EmailReplyPermission settings checked={status.allow_replies} disabled={task.busy}
+      onChange={allow_replies => {
+        void task.run(async () => {
+          const saved = await api<{ allow_replies: boolean }>(path + '/email-replies', {
+            method: 'PUT', workspace, body: { allow_replies },
+          })
+          setStatus({ ...status, allow_replies: saved.allow_replies })
+        })
+      }} />
+    <Notice>{task.error}</Notice>
+  </>
+}
 function ManageAgent({
   initial,
   workspace,
   channels,
+  personalOwner,
   onClose,
   refresh,
 }: {
   initial: Agent
   workspace: string
   channels: Channel[]
+  personalOwner: boolean
   onClose: () => void
   refresh: () => void
 }) {
@@ -328,6 +362,9 @@ function ManageAgent({
               : 'This agent can email you and check delivery of its own messages.'
             : agent.description || 'Publishing credentials and channel access.'}</p>
           <p className="ap-note">Last activity · {timeLabel(agent.last_activity_at)}</p>
+          {personalOwner && personal && agent.status === 'active' &&
+            !keys.data.some(k => k.id === agent.connection_key_id && k.status === 'revoked') &&
+            <ReplySettings agentId={agent.id} workspace={workspace} />}
           <div className="ap-row">
             {!personal && editButton}
             <button
@@ -441,12 +478,14 @@ export function AgentList({
   workspace,
   channels,
   canManage,
+  personalOwner,
   agentId,
   onCloseAgent,
 }: {
   workspace: string
   channels: Channel[]
   canManage: boolean
+  personalOwner: boolean
   agentId: string
   onCloseAgent: () => void
 }) {
@@ -539,6 +578,7 @@ export function AgentList({
           workspace={workspace}
           initial={selected}
           channels={channels}
+          personalOwner={personalOwner}
           onClose={close}
           refresh={list.refresh}
         />

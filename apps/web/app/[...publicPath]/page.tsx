@@ -35,7 +35,7 @@ function SectionNav({ guide, isDirectory }: { guide: Guide; isDirectory: boolean
           { label: 'Prompt for your agent', href: '#agent-prompt' },
           { label: 'Your first email', href: '#first-email' },
           { label: 'HTTP walkthrough', href: '#http-walkthrough' },
-        ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#section-' + (i + 1) }))),
+        ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#' + (section.id ?? 'section-' + (i + 1)) }))),
         ...(guide.faq?.length ? [{ label: 'Frequently asked questions', href: '#questions' }] : []),
         ...(guide.related.length ? [{ label: 'Related guides', href: '#related' }] : []),
       ]
@@ -126,7 +126,7 @@ function DirectoryBody({ guide }: { guide: Guide }) {
         </a>
       )}
       {guide.sections.map((section, i) => (
-        <section key={section.heading} id={'section-' + (i + 1)} className="docs-directory-section">
+        <section key={section.heading} id={section.id ?? 'section-' + (i + 1)} className="docs-directory-section">
           {guide.sections.length > 1 && <h2>{section.heading === 'Documentation' ? 'Reference' : section.heading}</h2>}
           <ul className="docs-link-grid">
             {section.links?.filter((link) => link.href !== quickstart?.path).map((link) => (
@@ -143,7 +143,7 @@ function DirectoryBody({ guide }: { guide: Guide }) {
 
 function GuideSections({ guide }: { guide: Guide }) {
   return guide.sections.map((section, i) => (
-    <section key={section.heading} id={'section-' + (i + 1)}>
+    <section key={section.heading} id={section.id ?? 'section-' + (i + 1)}>
       <h2>{section.heading}</h2>
       {section.paragraphs?.map((text) => <p key={text}>{text}</p>)}
       {section.steps && <ol>{section.steps.map((step) => <li key={step}>{step}</li>)}</ol>}

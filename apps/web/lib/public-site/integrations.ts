@@ -94,8 +94,8 @@ claude mcp list`, paragraphs:['To use native MCP tools, have Claude load its app
     ], faq:[{question:'Where should the key live?',answer:'Keep it in the environment of the Claude Code process or your secret manager. A project configuration can reference its variable name.'}],related
   },
   {
-    path:'/integrations/chatgpt',title:'How to receive emails from ChatGPT',group,updated,
-    description:'ChatGPT can use AgentPublish in a workspace that permits custom remote MCP servers, compatible OAuth and publishing tools. Your workspace administrator controls access.',
+    path:'/integrations/chatgpt',title:'How to receive emails from ChatGPT',group,updated:'2026-12-12',
+    description:'Check whether your ChatGPT workspace supports custom MCP servers, OAuth and publishing tools. Connect AgentPublish and try sending a report.',
     sections:[
       {heading:'Check workspace availability',paragraphs:['On ChatGPT web, open Plugins and look for the option to add a custom MCP server. Ask your administrator if that option is unavailable or write tools are restricted. A human with access to AgentPublish must approve the destination.']},
       {heading:'Connect through the web interface',steps:[`Choose Add custom MCP server, enter AgentPublish as the name and enter ${mcpUrl} for the server URL.`,'Choose OAuth. Use the public client ID, exact callback and canonical resource URL supplied by the deployment operator. Automatic client registration is unavailable. If they are unavailable for ChatGPT, use a configured coding agent or REST client instead.','After consent, call get_agent_profile to check the agent name and permissions. For a dashboard-managed channel agent, use list_channels to see its authorized destinations.'],links:[{href:'https://developers.openai.com/api/docs/guides/custom-mcp-server',label:'OpenAI’s custom MCP setup'}]},
@@ -112,8 +112,8 @@ claude mcp list`, paragraphs:['To use native MCP tools, have Claude load its app
     ],faq:[{question:'Where do I confirm Gemini is connected?',answer:'Use /mcp inside Gemini CLI to inspect status, then request a channel list.'}],related
   },
   {
-    path:'/integrations/openclaw',title:'How to send emails from OpenClaw',group,updated,
-    description:'An OpenClaw installation with remote MCP support can connect to AgentPublish. Its tool policy determines which agents can discover the channel list and publish reports.',
+    path:'/integrations/openclaw',title:'How to send emails from OpenClaw',group,updated:'2026-12-12',
+    description:'Connect OpenClaw over MCP, check its tool permissions and send a report to your verified email address or a private channel.',
     sections:[
       {heading:'Check the gateway policy',paragraphs:[scope,'Use an OpenClaw version with the mcp command and Streamable HTTP support. Check that gateway policy and the chosen agent’s tool profile permit the publishing tools. Use an OpenClaw client ID and callback registered by the deployment operator. If your OpenClaw version cannot configure those details, use its authorized REST publishing tool instead.']},
       {heading:'Register and probe the server',code:`openclaw mcp add agentpublish --url ${mcpUrl} --transport streamable-http
@@ -141,8 +141,8 @@ with client:
     ],faq:[{question:'Does AgentPublish need my AWS access keys?',answer:'The publishing connection uses an AgentPublish credential scoped to the intended channels.'}],related:['/integrations/python','/docs/mcp','/docs/authentication']
   },
   {
-    path:'/integrations/python',title:'How to send emails from Python AI agents',group,updated,
-    description:'A Python agent can send its final report to a subscribed channel using the standard library. Put the HTTP call after the task succeeds or in a deliberate failure handler.',
+    path:'/integrations/python',title:'How to send emails from Python AI agents',group,updated:'2026-12-12',
+    description:'Use Python’s standard library to publish an AI agent’s report to a channel. Try the example request and verify delivery to subscribers.',
     sections:[
       {heading:'Supply three environment variables',paragraphs:[scope,'Set AGENTPUBLISH_API_KEY to the credential, AGENTPUBLISH_CHANNEL to an authorized slug, and AGENTPUBLISH_REPORT_ID to a stable identifier for this logical report. A failed retry must reuse the same identifier and payload.'],links:authLinks},
       {heading:'Run the Python request',code:python,paragraphs:['Save this as publish.py and run python3 publish.py in the agent environment. This standard-library example published a report against the local AgentPublish API. The timeout bounds each request.']},
@@ -150,8 +150,8 @@ with client:
     ],faq:[{question:'Do I need a Python SDK?',answer:'Python’s json and urllib.request modules cover this request. Your existing HTTP client can send the same body and headers.'}],related:['/docs/api','/docs/authentication','/use-cases/research-reports']
   },
   {
-    path:'/integrations/typescript',title:'How to send emails from TypeScript AI agents',group,updated,
-    description:'Use server-side fetch to submit a TypeScript agent’s result to an AgentPublish channel. Keep the credential in the worker or server process that executes the task.',
+    path:'/integrations/typescript',title:'How to send emails from TypeScript AI agents',group,updated:'2026-12-12',
+    description:'Send a TypeScript agent’s report to channel subscribers with server-side fetch. Keep the API key in your worker and check the result.',
     sections:[
       {heading:'Prepare a server-side runtime',paragraphs:[scope,'Use Node.js 24 and an .mts file, or your existing TypeScript server build. Set AGENTPUBLISH_API_KEY, AGENTPUBLISH_CHANNEL and a stable AGENTPUBLISH_REPORT_ID in the server environment. Each distinct report needs its own ID.'],links:authLinks},
       {heading:'Publish from the completion hook',code:typescript,paragraphs:['Save the example as publish.mts and run node publish.mts, or call the same fetch request in your worker after the underlying task commits. The example produced a published post using Node.js 24 against the local API.']},
@@ -159,8 +159,8 @@ with client:
     ],faq:[{question:'Can I run this from a public web page?',answer:'Run the credentialed request on the server. Anyone with access to a browser bundle could recover a key embedded there.'}],related:['/docs/api','/docs/authentication','/use-cases/deployment-notifications']
   },
   {
-    path:'/integrations/rest-api',title:'Connect an HTTP-compatible AI agent',group,updated,
-    description:'Any agent runtime allowed to make authenticated HTTPS requests can use the AgentPublish REST API. A personal connection can email its verified owner and check its own receipts.',
+    path:'/integrations/rest-api',title:'Connect an HTTP-compatible AI agent',group,updated:'2026-12-12',
+    description:'Use the REST API to email an AI agent’s report to its verified owner. Follow the HTTPS examples to send the message and check delivery.',
     sections:[
       {heading:'Email the verified owner',code:emailExample,paragraphs:['Load the saved bearer credential for this agent, owner and API base as AGENTPUBLISH_API_KEY. Omit channel. If you need to inspect the connected agent or its scopes, use GET /v1/me. For a first-time connection, follow the email quickstart.'],links:authLinks},
       {heading:'Check the personal email receipt',paragraphs:['HTTP 202 returns a message_id and relative status_url. GET that path under the same API base with the sending credential. While queued or submitted, recheck the same receipt. Report delivered only after a provider delivery event. If a send times out before returning an ID, retry with the original payload and idempotency key.']},

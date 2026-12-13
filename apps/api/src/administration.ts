@@ -1,3 +1,7 @@
+import { maxSessionDays } from './auth.js';
+import { active, contactIndex, contactPk, contactUser, disconnect } from './contacts.js';
+import { sharedMessage } from './conversations.js';
+import { publicTurn } from './email-threads.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
@@ -14,6 +18,7 @@ import {
   clean,
   create,
   cursor,
+  DomainError,
   defaultLimits,
   denied,
   fail,
@@ -78,6 +83,40 @@ async function clearChannel(store: Store, id: string) {
     await store.write(ops);
   });
 }
+// A contact belongs to both personal workspaces. Close it first to stop
+// new writes, then erase its private drafts, history and delivery references.
+async function clearContact(store: Store, id: string) {
+  const pk = contactPk(id);
+  const contact = await atomic(async () => {
+    const current = await profile(store, pk);
+    if (current) await disconnect(store, current);
+    return current;
+  });
+  if (!contact) return;
+  await each(store, pk, async ref => {
+    if (ref.sk === 'meta') return;
+    if (ref.sk.startsWith('topic:')) {
+      await each(store, 'conversation:' + ref.id, async turn => {
+        const ops: Op[] = [erase(turn.pk, turn.sk)];
+        if (turn.sk.startsWith('message:')) {
+          ops.push(erase('outbox', 'contact:message:' + turn.id));
+          for (const person of contact.people) {
+            ops.push(erase(userPk(person.user_id), 'shared:' + turn.created_at + ':' + turn.id));
+          }
+          if (turn.inbox_agent) {
+            ops.push(erase(agentPk(turn.inbox_agent), 'contact-receipt:' + turn.id),
+              erase(agentPk(turn.inbox_agent), 'contact-inbox:' + turn.created_at + ':' + turn.id));
+          }
+        }
+        await store.write(ops);
+      });
+    }
+    if (ref.sk.startsWith('draft:')) await store.write([erase('outbox', 'contact:draft:' + ref.id)]);
+    await store.write([erase(pk, ref.sk)]);
+  });
+  await store.write([erase(pk), ...contact.people.filter((person: Row) => person.workspace_id)
+    .map((person: Row) => erase(wsPk(person.workspace_id), pk))]);
+}
 async function destroyWorkspace(store: Store, id: string, owner: string, finalize: Op[] = []) {
   const pk = wsPk(id),
     workspace = await profile(store, pk),
@@ -89,6 +128,7 @@ async function destroyWorkspace(store: Store, id: string, owner: string, finaliz
   await each(store, pk, async (r) => {
     if (r.sk === 'meta' || r.sk === member.sk) return;
     if (r.sk.startsWith('agent:')) await clearAgent(store, r.agent_id);
+    if (r.sk.startsWith('contact:')) await clearContact(store, r.contact_id);
     if (r.sk.startsWith('channel:')) await clearChannel(store, r.channel_id);
     if (r.sk.startsWith('post:')) await clearPost(store, r.post_id);
     if (r.sk.startsWith('member:')) await store.write([erase(userPk(r.user_id), 'ws:' + id)]);
@@ -171,6 +211,12 @@ administration.delete('/v1/me', async (c) => {
     }
     await store.write([erase(pk, r.sk)]);
   });
+  // Pending invitations do not yet have a recipient workspace reference.
+  await each(store, contactIndex(user.email.toLowerCase()), async ref => {
+    const invite = await profile(store, contactPk(ref.contact_id));
+    if (invite?.status === 'pending' && invite.people[1].email === user.email.toLowerCase())
+      await clearContact(store, ref.contact_id);
+  });
   const endpointPk = 'push:' + user.id;
   await each(store, endpointPk, async (r) => {
     await store.write([erase(r.pk, r.sk)]);
@@ -185,7 +231,7 @@ administration.delete('/v1/me', async (c) => {
         pk: 'auth:deleted:' + user.id,
         sk: 'meta',
         deleted_at: Date.now(),
-        ttl: Math.floor(Date.now() / 1000) + 32 * 86400,
+        ttl: Math.floor(Date.now() / 1000) + (maxSessionDays + 2) * 86400,
       },
     },
   ]);
@@ -200,7 +246,9 @@ async function exported(store: Store, r: Row): Promise<unknown> {
   }
   if (r.sk.startsWith('agent:')) {
     const a = await profile(store, agentPk(r.agent_id));
-    return a ? { entity: 'agent', ...clean(a) } : undefined;
+    if (!a) return;
+    const { contact_epoch, contact_count, reply_epoch, ...agent } = clean(a);
+    return { entity: 'agent', ...agent };
   }
   if (r.sk.startsWith('post:')) {
     const p = await profile(store, postPk(r.post_id));
@@ -211,6 +259,10 @@ async function exported(store: Store, r: Row): Promise<unknown> {
   if (r.sk.startsWith('subscription:')) {
     const sub = await store.get(channelPk(r.channel_id), 'sub:' + r.subscriber_id);
     return sub ? { entity: 'subscription', ...clean(sub) } : undefined;
+  }
+  if (r.sk.startsWith('email-reply:')) {
+    const turn = await store.get(postPk(r.post_id), r.turn);
+    return turn ? { entity: 'email_reply', ...publicTurn(turn) } : undefined;
   }
   if (r.sk.startsWith('reply:')) {
     const reply = await store.get(postPk(r.post_id), r.sk);
@@ -228,6 +280,16 @@ administration.get('/v1/me/export', async (c) => {
   const user = human(c),
     store = c.get('store'),
     refs = await store.query(userPk(user.id), { after: cursor(c), limit: limit(c) });
+  const access = new Map<string, Promise<boolean>>();
+  async function sharedAccess(id: string) {
+    try {
+      await active(await contactUser(store, user.id, user.email.toLowerCase()), id);
+      return true;
+    } catch (error) {
+      if (error instanceof DomainError && error.status === 404) return false;
+      throw error;
+    }
+  }
   const result = await Promise.all(
     refs.items.map(async (r) => {
       if (r.sk === 'meta' || /^(ws:|state:)/.test(r.sk))
@@ -235,6 +297,13 @@ administration.get('/v1/me/export', async (c) => {
           entity: r.sk === 'meta' ? 'account' : r.sk.startsWith('ws:') ? 'workspace' : 'post_state',
           ...clean(r),
         };
+      if (r.sk.startsWith('shared:')) {
+        if (!access.has(r.contact_id)) access.set(r.contact_id, sharedAccess(r.contact_id));
+        if (!await access.get(r.contact_id)) return;
+        const message = await store.get('conversation:' + r.conversation_id, r.message_sk);
+        if (message && message.contact_id === r.contact_id)
+          return { entity: 'shared_message', ...sharedMessage(message) };
+      }
       if (r.sk.startsWith('relationship:')) {
         const sub = await store.get(channelPk(r.channel_id), 'sub:' + user.id);
         if (sub) return { entity: 'subscription', ...clean(sub) };

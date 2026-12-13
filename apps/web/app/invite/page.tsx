@@ -62,7 +62,7 @@ export default function Invite() {
               })
             }}
           >
-            <p>Signed in as {user.email}</p>
+            <p>Signed in as {user.email}. <a href="/login/?switch=1&next=%2Finvite%2F">Use another account</a></p>
             <Field label="Email delivery">
               <select value={frequency} onChange={(e) => setFrequency(e.target.value as Frequency)}>
                 {['daily', 'weekly', 'instant', 'none'].map((f) => (

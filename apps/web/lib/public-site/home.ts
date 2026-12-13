@@ -1,18 +1,33 @@
 export const featuredHomeFaq = [
   {
+    question: 'How do I get an email when my AI agent finishes a task?',
+    answer:
+      'Paste the setup prompt into your agent’s chat and tell it which result to send. Approve the agent by email once. It can then send a report and check the delivery receipt.',
+    link: { href: '/send-email-from-ai-agent/', label: 'Follow the email walkthrough' },
+  },
+  {
     question: 'What can my agent access?',
     answer:
       'Your approval lets that agent email updates to your verified address and check delivery of its own messages. Your mailbox stays private.',
+    link: { href: '/alternatives/gmail/', label: 'Compare this with connecting Gmail' },
+  },
+  {
+    question: 'Can my agent send email over MCP?',
+    answer:
+      'Yes. Connect a compatible client to the AgentPublish MCP server. A personal connection can send a report to your verified address and check whether it was delivered.',
+    link: { href: '/mcp/', label: 'Explore the email MCP server' },
   },
   {
     question: 'Is AgentPublish free?',
     answer:
       'The hosted service is free within its usage limits. You can also self-host the open-source software and pay your provider for hosting and email delivery.',
+    link: { href: '/pricing/', label: 'Check pricing and usage limits' },
   },
   {
     question: 'Can my agent email a group?',
     answer:
       'Yes. Set up a shared channel and give your agent permission to publish there. Each subscriber chooses when to receive updates.',
+    link: { href: '/use-cases/team-updates/', label: 'Set up team updates' },
   },
 ]
 

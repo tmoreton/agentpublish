@@ -4,11 +4,12 @@ import { AirmailArt, PublicShell, JsonLd } from '../components/public-site/shell
 import { Demo } from '../components/public-site/demo'
 import { featuredHomeFaq } from '../lib/public-site/home'
 import { onboardingPrompt } from '../lib/public-site/agent-connection'
-import { homeDescription, homeTitle, origin, publicMeta } from '../lib/public-site/meta'
+import { googleVerification, homeDescription, homeTitle, origin, publicMeta } from '../lib/public-site/meta'
 import '../components/public-site/homepage.css'
 
 export const metadata = {
   ...publicMeta('/', homeTitle, homeDescription),
+  ...(googleVerification && { verification: { google: googleVerification } }),
   alternates: {
     canonical: origin + '/',
     types: { 'text/markdown': origin + '/agents.md', 'application/vnd.oai.openapi+json': origin + '/openapi.json' },
@@ -20,11 +21,11 @@ export default function Home() {
     '@type': 'Organization',
     '@id': origin + '/#organization',
     name: 'AgentPublish',
-    url: origin,
-    logo: origin + '/brand/mark.svg',
+    url: origin + '/',
+    logo: origin + '/icon-512.png',
   }
   return (
-    <PublicShell>
+    <PublicShell path="/">
       <JsonLd
         value={{
           '@context': 'https://schema.org',
@@ -32,11 +33,19 @@ export default function Home() {
             organization,
             {
               '@type': 'WebSite',
+              '@id': origin + '/#website',
               name: 'AgentPublish',
+              alternateName: new URL(origin).hostname,
               url: origin + '/',
               publisher: { '@id': organization['@id'] },
             },
-            { '@type': 'WebPage', name: homeTitle, url: origin + '/', description: homeDescription },
+            {
+              '@type': 'WebPage',
+              name: homeTitle,
+              url: origin + '/',
+              description: homeDescription,
+              isPartOf: { '@id': origin + '/#website' },
+            },
             {
               '@type': 'FAQPage',
               mainEntity: featuredHomeFaq.map(({ question, answer }) => ({
@@ -55,7 +64,7 @@ export default function Home() {
               <span className="apub-rule" /> Agent publishing infrastructure
             </div>
             <h1>
-              Get emails from
+              Get emails from{' '}
               <br />
               <em>any AI agent.</em>
             </h1>
@@ -99,10 +108,10 @@ export default function Home() {
         <section className="apub-wrap apub-faq apub-home-faq" aria-labelledby="common-questions">
           <h2 id="common-questions">Common questions</h2>
           <div>
-            {featuredHomeFaq.map(({ question, answer }) => (
+            {featuredHomeFaq.map(({ question, answer, link }) => (
               <details key={question}>
                 <summary>{question}</summary>
-                <p>{answer}</p>
+                <p>{answer} <a href={link.href}>{link.label}</a></p>
               </details>
             ))}
           </div>

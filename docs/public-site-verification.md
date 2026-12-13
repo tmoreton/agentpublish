@@ -10,6 +10,20 @@ python3 apps/web/tests/verify-public-export.py
 
 The verifier checks public metadata, structured data, internal links, static assets and privacy rules. The sitemap should contain the landing page and public guides. App pages that display private data should remain outside the sitemap.
 
+To exercise Analytics and Search Console without connecting a Google account, use the same synthetic build as CI. Run the following from the repository root. The browser tests serve the example hostname from loopback and intercept third-party requests. Use a fresh production build for deployment.
+
+```sh
+(
+  export NEXT_PUBLIC_AGENTPUBLISH_ORIGIN=https://reports.example.org
+  export AGENTPUBLISH_INDEXABLE=true
+  export AGENTPUBLISH_GA_MEASUREMENT_ID=G-TEST123456
+  export AGENTPUBLISH_GOOGLE_SITE_VERIFICATION=test-verification_0123
+  pnpm --dir apps/web build &&
+    python3 apps/web/tests/verify-public-export.py &&
+    AGENTPUBLISH_TEST_EXPORT=1 pnpm --dir apps/web exec playwright test tests/analytics.spec.ts
+)
+```
+
 The Chromium tests cover the setup prompt, agent selection, keyboard navigation and the quickstart with JavaScript disabled. Run these after installing Chromium.
 
 ```sh

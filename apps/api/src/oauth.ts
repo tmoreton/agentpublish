@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { html } from 'hono/html';
 import { digest, token } from './auth-provider.js';
-import { authenticateAgent, create, fail } from './model.js';
+import { authenticateAgent, contactScope, create, emailRepliesAvailable, fail, personalReplyScope } from './model.js';
 import { Conflict, type Store } from './store.js';
 import type { Env } from './env.js';
 import { apiOrigin, configuredMcpResource, directMcpResource, webMcpResource } from './mcp-endpoints.js';
@@ -78,6 +78,8 @@ function server(store: Store, resource: string) {
       await store.write([
         create('OAUTH#TOKEN#' + digest(t.accessToken), 'META', {
           credential_hash: user.credential_hash,
+          ...(user.contact_epoch && { contact_epoch: user.contact_epoch }),
+          ...(user.reply_epoch && { reply_epoch: user.reply_epoch }),
           resource,
           expires_at,
           ttl: Math.ceil(expires_at / 1000),
@@ -174,7 +176,8 @@ oauth.get('/oauth/authorize', async (c) => {
           <p>
             Allow <strong>${q.client_id}</strong> at
             ${new URL(q.redirect_uri).origin} to use this agent’s channels and
-            permissions for one hour.
+            permissions for one hour. If enabled, this includes reading shared conversation history and messaging approved contacts.
+            ${emailRepliesAvailable() ? 'If your key has access to email replies, this client can read and answer them.' : ''}
           </p>
           <form method="post">
             <input type="hidden" name="consent" value="${nonce}" /><label
@@ -202,7 +205,7 @@ oauth.post('/oauth/authorize', async (c) => {
     fail(400, 'expired_consent', 'Restart authorization.');
   if (typeof data.key !== 'string' || data.key.startsWith('af_oat_'))
     fail(401, 'invalid_key', 'Enter an agent credential.');
-  await authenticateAgent(store, data.key);
+  const { agent, key } = await authenticateAgent(store, data.key);
   await store.write([{ del: { pk: consent.pk, sk: 'meta' }, if: consent.rev }]);
   const req = new OAuth2Server.Request({
       method: 'POST',
@@ -213,7 +216,11 @@ oauth.post('/oauth/authorize', async (c) => {
     res = new OAuth2Server.Response();
   await server(store, consent.q.resource).authorize(req, res, {
     authenticateHandler: {
-      handle: () => ({ credential_hash: digest(data.key as string), resource: consent.q.resource }),
+      handle: () => ({
+        credential_hash: digest(data.key as string), resource: consent.q.resource,
+        ...(key.scopes.includes(contactScope) && { contact_epoch: agent.contact_epoch }),
+        ...(key.scopes.includes(personalReplyScope) && { reply_epoch: agent.reply_epoch }),
+      }),
     },
   });
   return c.redirect(res.headers!.location, 302);

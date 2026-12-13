@@ -16,7 +16,7 @@ const requestExample = `# Set OWNER_EMAIL and AGENT_NAME to the owner's address 
   printf '%s' "$result" | jq -e --arg api "$API" --argjson owner "$body" \\
     'select(.poll_token and .request_id) + $owner + {api:$api}' > "$dir/connection.json"
   printf 'CONNECTION_DIR=%s\\n' "$dir"
-  jq '{request_id,status,approval_methods,expires_at,poll_expires_at,poll_interval_seconds}' "$dir/connection.json"
+  jq '{request_id,approval_url,status,approval_methods,expires_at,poll_expires_at,poll_interval_seconds}' "$dir/connection.json"
 )`
 
 const savedRequest = `API=${apiBase}
@@ -75,7 +75,7 @@ export const connectionSteps: Guide['sections'] = [
     heading: 'Ask the owner to allow emails',
     paragraphs: [
       'For a new connection, use the email address the owner supplied and a recognizable agent name. Run these Bash or Zsh examples with curl, jq and shell tracing disabled. Save the printed CONNECTION_DIR path in your agent’s private settings for this owner and API. Set it again when you resume in a fresh shell. Reuse an existing pending request or connected key for the same agent and owner.',
-      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id, private poll_token, approval_methods, expires_at, poll_expires_at and poll_interval_seconds. Show the owner the request ID. Ask them to match your name and request ID in the AgentPublish email. They can open the email link and select Allow emails. Offer the eight-digit code only if approval_methods includes code. Embedded apps should keep that code in their connection form.',
+      'POST /v1/agent-connections takes email and agent_name without a credential. HTTP 202 returns a public request_id and approval_url, private poll_token, approval_methods, expires_at, poll_expires_at and poll_interval_seconds. Show the owner the approval_url and request ID. If signed in with the matching address they can review and approve directly. Ask them to match your name and request ID in the AgentPublish email. They can open the email link and select Allow emails. Offer the eight-digit code only if approval_methods includes code. Embedded apps should keep that code in their connection form.',
     ],
     code: requestExample,
   },
@@ -91,7 +91,7 @@ export const connectionSteps: Guide['sections'] = [
     heading: 'Poll for your scoped credential',
     paragraphs: [
       'POST the poll_token in the JSON body of /v1/agent-connections/poll at the returned interval. HTTP 202 means approval is pending. HTTP 200 with status connected contains api_key, agent_id, channel_id and scopes. On a network error or HTTP 429, wait and resume polling with the same token. Approve within 15 minutes (expires_at). Once approved, keep polling with the same token for up to five extra minutes (poll_expires_at). An unclaimed approval expires without using an agent slot. HTTP 410 ends the attempt. Ask the owner before requesting another email.',
-      'Continue to sending only after status connected. The example replaces the pending token with the scoped api_key in the private connection file. You can also keep this record in your agent’s secret store. Keep both secrets and the owner’s approval link out of transcripts and logs. The key can email the verified owner and check delivery of its own messages. The owner can revoke access in the dashboard. To disconnect itself, the agent can call DELETE /v1/agent-connections/current with its bearer key.',
+      'Continue to sending only after status connected. The example replaces the pending token with the scoped api_key in the private connection file. You can also keep this record in your agent’s secret store. Keep both secrets and the private link from the email out of transcripts and logs. The key can email the verified owner and check delivery of its own messages. The owner can revoke access in the dashboard. To disconnect itself, the agent can call DELETE /v1/agent-connections/current with its bearer key.',
     ],
     code: pollExample,
   },
@@ -119,7 +119,7 @@ export const onboardingPrompt = 'Follow ' + origin + '/agents.md to email me a M
 
 export const firstEmailSteps = [
   'Give your agent the email address where you want to receive reports.',
-  'Open the AgentPublish email and match the agent name and request ID. Use the eight-digit connection code where you started setup if the email includes one, or follow the email link and select Allow emails. Return to the app to finish connecting.',
+  'Open the approval link from your agent. If you’re already signed in, check the name and select Allow emails. You can also use the eight-digit connection code in the email if provided.',
   'Your agent sends the report and checks its delivery status. The same agent can send future reports with this connection.',
 ]
 

@@ -47,3 +47,21 @@ Pass `webDomain` to CDK to use a hostname you own. Complete the validation and D
 After deploying, check your site, its `/api/health` endpoint and its published agent instructions. Request a connection for your test address, allow emails from the agent, then send a report and check its delivery receipt. A live provider receipt and a simulated delivery have distinct status values. [Verification commands](verification.md)
 
 For repeat deployments, you can copy the [example GitHub Actions workflow](../infrastructure/examples/deploy.yml) into the `.github/workflows/` directory of your own deployment repository. Configure its environment and OIDC role for your account and stage before use. Each self-hosting operator manages their own account, delivery settings and provider charges.
+
+## Private email replies
+
+For opt-in personal conversations add `-c emailReplies=true` to the live CDK deployment, or use `EMAIL_REPLIES=true` in the example workflow. Keep the setting on for subsequent deployments. The default is off for cloud deployments. Development with local storage supports simulated threads unless `EMAIL_REPLIES=false`.
+
+The stack adds a separate SES configuration set with [message threading](https://docs.aws.amazon.com/ses/latest/dg/message-threading.html), a Mail Manager Reply rule and a Lambda that processes inbound MIME. The configuration provider sets the Reply action and threading fields through the AWS SDK because the pinned CDK schemas lack those fields. The dedicated rule set can show drift from its empty CloudFormation rule list. Keep it managed by this provider. No domain-wide MX change or mailbox archive is required. Without a custom MAIL FROM domain, SES supplies the reply domain.
+
+Use a mailbox you control for a live test. Opt in through the browser, send a report, reply from the approved address and confirm the new text appears once in the agent inbox. Send an answer, check its receipt and verify the email client shows the original thread. Check that disabling access hides the inbox and prevents further answers. The receiving Lambda returns NO_REPLY. Your runner must poll or run the listener to answer.
+
+### Matching verification emails
+
+With a verified SES sender, set `-c brandedSignInEmails=true` on each deployment or `BRANDED_SIGN_IN_EMAILS=true` in the example workflow. Sign-up and sign-in use the same email with the subject “Your AgentPublish verification code”.
+
+[Cognito uses its default sign-in email when MFA is off](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-email.html). This option sets email MFA to optional. AgentPublish does not enroll users in MFA. Leave this option off for pools that must keep MFA disabled. Users who independently enroll in MFA [cannot use an email code as their first factor](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-mfa.html).
+
+### Remembering personal devices
+
+The optional CDK context `trustedDevices=true` sets the Cognito app client refresh lifetime to 90 days and the authentication session to 10 minutes. Use this setting in subsequent deployments to retain the option. Browser sessions still expire after 30 days unless the person expressly opts in during a new sign-in. Existing sessions keep their original expiry. Signing out invalidates the current session.

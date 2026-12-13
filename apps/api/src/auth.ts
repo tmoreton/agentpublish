@@ -24,6 +24,11 @@ import type { Ctx } from './model.js';
 import { Conflict, type Store } from './store.js';
 import type { Env, User } from './env.js';
 
+// A remembered session is a separate opt-in at verification time. Rotating
+// its provider refresh token never extends the original absolute expiry.
+export const maxSessionDays = 90;
+const trustedDevices = () => process.env.TRUSTED_DEVICES === 'true' ||
+  (!usingCognito() && !process.env.AWS_LAMBDA_FUNCTION_NAME && process.env.TRUSTED_DEVICES !== 'false');
 const DAY = 86400,
   cookieName = () =>
     site().startsWith('https:') ? '__Host-agentpublish' : 'agentpublish';
@@ -37,7 +42,8 @@ export const emailField = z.string().trim().toLowerCase().email().max(254);
 export async function hasSignupInvitation(store: Store, email: string) {
   const beta = (process.env.BETA_EMAILS ?? '').toLowerCase().split(',').map((v) => v.trim());
   return beta.includes(email) || Boolean(await store.get('email:' + digest(email), 'meta')) ||
-    ((await store.get('invited-email:' + digest(email), 'meta'))?.ttl ?? 0) > Date.now() / 1000;
+    ((await store.get('invited-email:' + digest(email), 'meta'))?.ttl ?? 0) > Date.now() / 1000 ||
+    ((await store.query('contact-signup:' + digest(email), { reverse: true, limit: 1 })).items[0]?.ttl ?? 0) > Date.now() / 1000;
 }
 export function sourceIp(c: Ctx) {
   const env = c.env as { requestContext?: { http?: { sourceIp?: string } } } | undefined;
@@ -93,26 +99,32 @@ auth.post('/auth/start', async (c) => {
     !(await hasSignupInvitation(store, email))
   )
     fail(403, 'invite_required', 'This beta requires an invitation.');
-  const challenge = token(),
-    ttl = Math.floor(Date.now() / 1000) + 600;
+  const challenge = token(), started = Math.floor(Date.now() / 1000);
   const result = await beginChallenge(email).catch(clientError);
+  // Return the same window for sign-up and sign-in so timing metadata
+  // cannot reveal whether the supplied email already has an account.
+  const trusted_device_days = trustedDevices() ? maxSessionDays : undefined;
+  const ttl = started + (usingCognito() && !trusted_device_days ? 180 : 600);
   await store.write([
     create('challenge:' + digest(challenge), 'meta', {
       ...result.payload,
       email,
       ttl,
+      trusted_device_days,
       attempts: 0,
     }),
   ]);
-  return c.json({ challenge, dev_code: result.dev_code });
+  return c.json({ challenge, dev_code: result.dev_code,
+    expires_at: new Date(ttl * 1000).toISOString(), trusted_device_days });
 });
 auth.post('/auth/verify', async (c) => {
-  const { email, challenge, code } = await input(
+  const { email, challenge, code, trusted_device } = await input(
     c,
     z.object({
       email: emailField,
       challenge: z.string().length(43),
       code: z.string().regex(/^\d{6,8}$/),
+      trusted_device: z.boolean().optional(),
     }),
   );
   const store = c.get('store'),
@@ -134,11 +146,13 @@ auth.post('/auth/verify', async (c) => {
   );
   const session = token(),
     issued = Date.now(),
-    ttl = Math.floor(issued / 1000) + 30 * DAY;
+    maxAge = DAY * (trusted_device && trustedDevices() && record.trusted_device_days === maxSessionDays
+      ? maxSessionDays : 30),
+    ttl = Math.floor(issued / 1000) + maxAge;
   await provisionUser(store, user);
   await atomic(async () => {
     const used = await store.get(pk, 'meta');
-    if (!used) fail(401, 'invalid_code', 'Code already used.');
+    if (!used || used.ttl * 1000 <= Date.now()) fail(401, 'invalid_code', 'Code expired or already used.');
     await store.write([
       { del: { pk, sk: 'meta' }, if: used.rev },
       create('session:' + digest(session), 'meta', {
@@ -150,7 +164,7 @@ auth.post('/auth/verify', async (c) => {
       }),
     ]);
   });
-  setCookie(c, cookieName(), session, { ...cookieOptions(), maxAge: 30 * DAY });
+  setCookie(c, cookieName(), session, { ...cookieOptions(), maxAge });
   return c.json({ user });
 });
 async function loadSession(c: Ctx, force = false): Promise<User | undefined> {

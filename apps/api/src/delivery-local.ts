@@ -21,9 +21,10 @@ export function localDelivery(store: Store) {
       await mkdir(directory, { recursive: true, mode: 0o700 });
       await writeFile(
         resolve(directory, digest(id) + '.json'),
-        JSON.stringify({ to: email, ...mail }, null, 2),
+        JSON.stringify({ to: email, ...mail, ...(mail.thread && { messageId: '<' + digest(id) + '@local.amazonses.com>' }) }, null, 2),
         { mode: 0o600 },
       );
+      return { status: 'simulated', messageId: digest(id) };
     },
     push: (user, post) => sendPush(store, user, post),
   });
