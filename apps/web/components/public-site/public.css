@@ -450,6 +450,18 @@
   padding: 38px 0 24px;
   border-top: 1px solid var(--line);
 }
+/* On phones keep the optional consent controls in the footer, clear of setup actions. */
+@media (max-width: 600px) {
+  .apub-footer .apub-analytics {
+    position: static;
+    width: 100%;
+    margin-top: 12px;
+    box-shadow: none;
+  }
+  .apub-site .apub-footer:has(.apub-analytics) {
+    padding-bottom: 24px;
+  }
+}
 .apub-footer-grid {
   display: grid;
   align-items: start;

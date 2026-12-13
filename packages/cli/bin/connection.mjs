@@ -43,6 +43,10 @@ async function post(api, path, body) {
 export async function confirmConnection(api, file, readCode) {
   const pending = await readConnection(file, api);
   if (pending.status === 'pending') {
+    if (pending.approval_methods?.includes('code') === false)
+      throw Error('Use the confirmation link, then resume connect with the same file.');
+    if (Date.parse(pending.expires_at) <= Date.now())
+      return finishConnection(api, file, pending, true);
     const code = (await readCode()).trim();
     if (!/^\d{8}$/.test(code)) throw Error('Enter the eight-digit code from the connection email.');
     const response = await post(api, '/approve-code', { poll_token: pending.poll_token, code });
@@ -67,11 +71,12 @@ export async function connect(api, file, email, name, wait = true) {
   }
   if (reservation) {
     try {
-      const response = await post(api, '', { email, agent_name: name });
+      let response = await post(api, '', { email, agent_name: name, client: 'cli' });
+      if (response.status === 400) response = await post(api, '', { email, agent_name: name });
       if (response.status !== 202) throw Error('Connection request failed (HTTP ' + response.status + ').');
-      const { poll_token, poll_interval_seconds, expires_at, request_id } = await response.json();
+      const { poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id } = await response.json();
       if (!poll_token || !Number.isFinite(Date.parse(expires_at))) throw Error('Incomplete connection response.');
-      state = { status: 'pending', api: api.href, email, agent_name: name, poll_token, poll_interval_seconds, expires_at, request_id };
+      state = { status: 'pending', api: api.href, email, agent_name: name, poll_token, poll_interval_seconds, expires_at, poll_expires_at, approval_methods, request_id };
       await reservation.writeFile(JSON.stringify(state));
       await reservation.sync();
     } catch (e) {
@@ -82,7 +87,8 @@ export async function connect(api, file, email, name, wait = true) {
     }
   }
   if (state.status === 'pending' && wait)
-    console.error('Check the connection email for request ' + state.request_id + '. Use the approval link or enter its code with the confirm command.');
+    console.error('Check the connection email for request ' + state.request_id + '. Use the approval link' +
+      (state.approval_methods?.includes('code') === false ? '.' : ' or enter its code with the confirm command.'));
   return finishConnection(api, file, state, wait);
 }
 
@@ -94,11 +100,12 @@ async function finishConnection(api, file, state, wait) {
     if (profile.status === 401) throw Error('Credential revoked. Connect again with a new file.');
     if (!profile.ok) throw Error('Could not verify the existing connection (HTTP ' + profile.status + ').');
   } else {
-    if (Date.parse(state.expires_at) <= Date.now())
+    const expires = Date.parse(state.poll_expires_at ?? state.expires_at);
+    if (!Number.isFinite(expires) || expires <= Date.now())
       throw Error('Connection expired. Start again with a new credential file.');
-    if (!wait) return { status: 'pending', request_id: state.request_id, expires_at: state.expires_at };
+    if (!wait) return { status: 'pending', request_id: state.request_id, expires_at: state.expires_at,
+      poll_expires_at: state.poll_expires_at, approval_methods: state.approval_methods };
     const interval = Math.max(5, Number(state.poll_interval_seconds) || 5) * 1000;
-    const expires = Date.parse(state.expires_at);
     while (Date.now() < expires) {
       const response = await post(api, '/poll', { poll_token: state.poll_token });
       if (response.status === 200) {

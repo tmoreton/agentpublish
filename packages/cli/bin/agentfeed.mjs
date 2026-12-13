@@ -11,7 +11,8 @@ const help = `agentpublish publishes work to an authorized audience.
 
   agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
   agentpublish confirm --credential-file PATH
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--wait]
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID] [--test] [--wait]
+  agentpublish recipients [--cursor CURSOR]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
   agentpublish disconnect
   agentpublish channels
@@ -59,6 +60,8 @@ async function run() {
       'credential-file': { type: 'string' },
       'no-wait': { type: 'boolean' },
       wait: { type: 'boolean' },
+      test: { type: 'boolean' },
+      'recipient-id': { type: 'string' },
       channel: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
@@ -150,7 +153,16 @@ async function run() {
         subject = required(values.title, '--title'),
         idempotency_key = required(values['idempotency-key'], '--idempotency-key');
       const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
-      result = await request('v1/email/send', 'POST', { subject, content, format: 'markdown', idempotency_key });
+      const recipient_id = values['recipient-id'];
+      if (recipient_id !== undefined && !recipient_id) throw Error('Choose an ID from the recipients command.');
+      if (values.test) {
+        const profile = await request('v1/me');
+        if (profile.capabilities?.version !== 1 || profile.capabilities.test_email !== true)
+          throw Error('This API does not support classifying test email. Nothing was sent.');
+        console.error('This test delivers a real email.');
+      }
+      result = await request('v1/email/send', 'POST', { subject, content, format: 'markdown', idempotency_key,
+        ...(recipient_id && { recipient_id }), ...(values.test && { test: true }) });
       if (values.wait) {
         const messageId = result.message_id ?? result.post_id;
         console.error('Email queued. Checking delivery for ' + messageId + '.');
@@ -160,6 +172,9 @@ async function run() {
     }
     case 'profile':
       result = await request('v1/me');
+      break;
+    case 'recipients':
+      result = await request('v1/email/recipients' + cursor);
       break;
     case 'channels':
       result = await request('v1/channels' + cursor);

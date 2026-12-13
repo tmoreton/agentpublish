@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
 import type { Store, Row, Op } from './store.js';
+import { prepareInvitation } from './audience.js';
+import { grantRecipients } from './approved-recipients.js';
 import {
   adminChannel,
   agentPk,
@@ -38,6 +40,7 @@ import {
   scope,
   scopeNames,
   credentialScopes,
+  approvedEmailScopes,
   personalEmailScopes,
   effectiveScopes,
   secret,
@@ -57,16 +60,21 @@ export const isPlatformAdmin = (email: string) =>
     .map((v) => v.trim().toLowerCase())
     .filter(Boolean)
     .includes(email.toLowerCase());
+const capabilities = { version: 1, test_email: true };
 management.get('/v1/me', async (c) => {
   const actor = await bearer(c),
     store = c.get('store');
   if (actor) {
+    if (actor.key.approved_recipients) {
+      return c.json({ kind: 'agent', id: actor.agent.id, name: actor.agent.name, scopes: actor.key.scopes,
+        capabilities: { ...capabilities, approved_recipients: true }, channel_ids: [] });
+    }
     if (actor.agent.connection_key_id) {
       const channel = actor.workspace.personal_channel_id;
-      return c.json({ kind: 'agent', id: actor.agent.id, name: actor.agent.name, scopes: actor.key.scopes,
+      return c.json({ kind: 'agent', id: actor.agent.id, name: actor.agent.name, scopes: actor.key.scopes, capabilities,
         channel_ids: channel && actor.agent.channel_ids.includes(channel) ? [channel] : [] });
     }
-    return c.json({ ...clean(actor.agent), kind: 'agent', scopes: actor.key.scopes });
+    return c.json({ ...clean(actor.agent), kind: 'agent', scopes: actor.key.scopes, capabilities });
   }
   const user = human(c),
     account = await provisionUser(store, user);
@@ -200,7 +208,7 @@ const channelSchema = z.strictObject({
 });
 export async function channelView(store: Store, ch: Row, admin: boolean, sub?: Row) {
   const latest = (await store.query(ch.pk, { prefix: 'post:', limit: 1, reverse: true })).items[0];
-  const { share_id, owner_id, ...data } = clean(ch);
+  const { share_id, owner_id, recipient_hash, recipient_user_id, ...data } = clean(ch);
   return {
     ...data,
     can_manage: admin,
@@ -212,8 +220,16 @@ export async function channelView(store: Store, ch: Row, admin: boolean, sub?: R
   };
 }
 management.post('/v1/channels', async (c) => {
-  const body = await input(c, channelSchema);
+  const { recipient_email, ...body } = await input(c, channelSchema.extend({
+    recipient_email: z.email().max(254).toLowerCase().optional(),
+  }));
   const { store, workspace, member, user } = await membership(c, 'admin');
+  if (recipient_email) {
+    if (member.role !== 'owner') denied();
+    if ((body.visibility && body.visibility !== 'private') || recipient_email === user.email.toLowerCase())
+      fail(400, 'invalid_recipient', 'Choose a private channel and a different recipient. Use your Personal inbox for yourself.');
+    if (workspace.limits.subscribers < 1) full('The channel subscriber limit has been reached.');
+  }
   const channelSlug =
     body.slug ??
     (body.name
@@ -235,11 +251,13 @@ management.post('/v1/channels', async (c) => {
       slug: channelSlug,
       workspace_id: workspace.id,
       visibility: body.visibility ?? 'private',
+      ...(recipient_email && { purpose: 'approved_recipient', recipient_hash: hash(recipient_email) }),
       description: body.description ?? '',
       created_at: now(),
       subscriber_count: 0,
     };
   const ch = row(channelPk(id), 'meta', data);
+  const invitation = recipient_email && await prepareInvitation(store, workspace, ch, user, recipient_email);
   await store.write([
     guard(member),
     { put: ch, if: 'absent' },
@@ -248,6 +266,7 @@ management.post('/v1/channels', async (c) => {
     create('share:' + share_id, 'meta', { channel_id: id }),
     update(workspace, { channel_count: workspace.channel_count + 1 }),
     audit(workspace.id, user.id, 'channel.create', id),
+    ...(invitation ? invitation.ops : []),
   ]);
   return c.json(await channelView(store, ch, true), 201);
 });
@@ -290,6 +309,8 @@ management.patch('/v1/channels/:id', async (c) => {
   const { channel, workspace, store, user, member } = await adminChannel(c, c.req.param('id'));
   const fields = await input(c, channelSchema.omit({ slug: true }).partial());
   const ops: Op[] = [guard(member), audit(workspace.id, user.id, 'channel.update', channel.id)];
+  if (channel.purpose === 'approved_recipient' && fields.visibility && fields.visibility !== 'private')
+    fail(400, 'private_recipient', 'A single-recipient channel must stay private.');
   if (channel.purpose === 'personal_inbox' && fields.visibility && fields.visibility !== 'private')
     fail(400, 'private_inbox', 'Personal inboxes must stay private. Create a channel for sharing.');
   const next: Row = { ...channel, ...fields };
@@ -328,7 +349,7 @@ async function checkChannels(store: Store, workspace: Row, ids: string[] = []) {
   await Promise.all(
     ids.map(async (id) => {
       const ch = await required(store, channelPk(id));
-      if (ch.workspace_id !== workspace.id) missing();
+      if (ch.workspace_id !== workspace.id || ch.purpose === 'approved_recipient') missing();
     }),
   );
 }
@@ -434,24 +455,30 @@ management.post('/v1/agents/:id/credentials', async (c) => {
     z.strictObject({
       name: name.optional(),
       scopes: z.array(z.enum(credentialScopes)).min(1).max(4).optional(),
+      recipient_ids: z.array(z.uuid()).min(1).max(10).optional(),
     }),
     true,
   );
   const { agent, workspace, user, member, store } = await manageAgent(c, c.req.param('id'));
   if (agent.status !== 'active') fail(409, 'revoked', 'This agent has been revoked.');
+  if (body.recipient_ids && (agent.connection_key_id || member.role !== 'owner' || body.scopes))
+    fail(400, 'invalid_scope', 'Only owners can issue a separate recipient key on a dashboard agent. Omit scopes.');
+  const selected = body.recipient_ids && await grantRecipients(store, workspace.id, body.recipient_ids);
   const allowed: readonly string[] = agent.connection_key_id ? personalEmailScopes : scopeNames;
   if (body.scopes?.some(value => !allowed.includes(value)))
     fail(400, 'invalid_scope', 'Choose credential scopes available for this agent.');
   const token = 'af_' + secret();
   const { credential, writes } = newAgentCredential(hash(token), {
     name: body.name ?? 'Agent credential',
-    scopes: body.scopes ?? (agent.connection_key_id ? personalEmailScopes : scopeNames),
+    scopes: selected ? approvedEmailScopes : body.scopes ?? (agent.connection_key_id ? personalEmailScopes : scopeNames),
+    ...(selected && { approved_recipients: selected.grants }),
     agent_id: agent.id,
     workspace_id: workspace.id,
   });
   await store.write([
     guard(member),
     guard(agent),
+    ...(selected?.checks ?? []),
     ...writes,
     audit(workspace.id, user.id, 'credential.create', credential.id),
   ]);

@@ -28,7 +28,10 @@ export function mailSubject(subject: string) {
 // Some clients auto-link even plain text. Unusual names are shown only on
 // the confirmation page so a recipient can inspect the exact requesting agent.
 export function connectionEmailName(name: string): string | undefined {
-  return typeof name === 'string' && /^[\p{L}\p{M}\p{N} _&’'+-]{1,100}$/u.test(name) ? `“${name}”` : undefined;
+  if (typeof name !== 'string' || !/^[\p{L}\p{M}\p{N} _&’'+.\-]{1,100}$/u.test(name) ||
+      !/[\p{L}\p{N}]/u.test(name)) return;
+  // Preserve recognizable dotted names without putting a clickable domain in the invitation.
+  return `“${name.replaceAll('.', '[.]')}”`;
 }
 
 // Only body and footer accept markup, composed by the email renderers below.

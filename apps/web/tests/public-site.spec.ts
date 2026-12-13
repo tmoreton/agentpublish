@@ -1,6 +1,32 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
+for (const path of ['/docs/quickstart/', '/connect/']) {
+  test('setup stays tappable before choosing analytics on ' + path, async ({ page, context, baseURL }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(path)
+    const copy = page.getByRole('button', { name: 'Copy setup prompt' })
+    await expect(copy).toBeInViewport()
+    // Simulate a configured consent panel on builds without an analytics ID.
+    await page.locator('.apub-footer').evaluate(footer => {
+      if (footer.querySelector('.apub-analytics')) return
+      const sheet = document.createElement('style')
+      sheet.textContent = '.apub-analytics { position:fixed; bottom:16px; inset-inline:16px; height:160px; z-index:6 }'
+      const panel = document.createElement('section')
+      panel.className = 'apub-analytics'
+      footer.append(sheet, panel)
+    })
+    await expect(page.locator('.apub-analytics')).toHaveCSS('position', 'static')
+    await expect(copy.evaluate(button => {
+      const { x, y, width, height } = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+    })).resolves.toBe(true)
+    await copy.click()
+    await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+  })
+}
+
 test('visitors can preview use cases, choose an integration and copy setup instructions', async ({
   page,
   context,

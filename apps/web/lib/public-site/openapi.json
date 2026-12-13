@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AgentPublish agent publishing API",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "description": "Request owner approval by email, poll for a scoped personal credential, send Markdown and check the delivery receipt. An existing credential can publish to its assigned channels. The dashboard manages shared audiences and custom permissions."
   },
   "servers": [
@@ -24,7 +24,7 @@
         "operationId": "requestPersonalConnection",
         "summary": "Ask the owner to approve a personal agent connection by email",
         "security": [],
-        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. The request expires after 15 minutes.",
+        "description": "Supply the email address provided by the owner and a recognizable agent_name. Show the owner the public request_id for comparison. Keep poll_token private. The owner can give the requesting agent the connection code from the email, when provided, or follow the email link and select Allow emails. The credential can send to that address and check its own delivery receipts. Choose an optional client for setup instructions. Offer a code only when approval_methods includes code. Consent expires after 15 minutes. For an approved request the requester may retrieve the key until poll_expires_at.",
         "requestBody": {
           "required": true,
           "content": {
@@ -74,7 +74,7 @@
         "operationId": "pollPersonalConnection",
         "summary": "Collect the scoped key after owner approval",
         "security": [],
-        "description": "Authenticate this request with the private poll token in the JSON body. Store the returned api_key in a secret store. The same poll token can recover it until the request expires.",
+        "description": "Authenticate this request with the private poll token in the JSON body. Store the returned api_key in a secret store. Approval is valid only until expires_at. Polling an approved request activates the credential exactly once. Repeat with the same token until poll_expires_at, five minutes later. Unclaimed approvals do not consume a slot.",
         "requestBody": {
           "required": true,
           "content": {
@@ -116,6 +116,16 @@
           },
           "400": {
             "description": "Invalid polling request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Delivery disabled or suppressed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -366,6 +376,58 @@
           },
           "429": {
             "description": "Workspace agent limit reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agent-connections/cancel": {
+      "post": {
+        "operationId": "cancelUnclaimedConnection",
+        "summary": "Cancel a pending or unclaimed connection from the owner confirmation page",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerVerification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Connection cancelled."
+          },
+          "400": {
+            "description": "Invalid confirmation request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already connected. Revoke in the dashboard.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "This connection request is invalid or has expired.",
             "content": {
               "application/json": {
                 "schema": {
@@ -711,11 +773,140 @@
         }
       }
     },
+    "/v1/email/recipients": {
+      "get": {
+        "operationId": "listApprovedRecipients",
+        "summary": "List the verified recipients approved for this dedicated key",
+        "description": "Requires email:send:approved. A recipient must have accepted their invitation, have email enabled and still be in the issuing owner’s selection.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "description": "Opaque cursor returned in next_cursor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "description": "Maximum page size.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Available recipients.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ApprovedRecipient"
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked agent credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied. Inspect the credential scopes and selected channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to this caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/email/recipients/current": {
+      "delete": {
+        "operationId": "revokeRecipientKey",
+        "summary": "Revoke this approved-recipient key",
+        "responses": {
+          "204": {
+            "description": "This key was revoked."
+          },
+          "401": {
+            "description": "Missing, invalid or revoked agent credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied. Inspect the credential scopes and selected channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to this caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/email/send": {
       "post": {
         "operationId": "sendEmailToAuthorizedAudience",
-        "summary": "Queue an email to the verified account or an authorized channel",
-        "description": "With email:send:personal, omit channel to email the verified owner. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.",
+        "summary": "Queue an email to the verified account, one approved recipient or an authorized channel",
+        "description": "With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.",
         "parameters": [
           {
             "in": "header",
@@ -1791,6 +1982,14 @@
             "minLength": 1,
             "maxLength": 100,
             "pattern": "^[^\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]+$"
+          },
+          "client": {
+            "type": "string",
+            "enum": [
+              "chat",
+              "cli",
+              "strands_bot"
+            ]
           }
         },
         "required": [
@@ -1859,6 +2058,19 @@
             "type": "string",
             "format": "date-time"
           },
+          "poll_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval_methods": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "browser",
+                "code"
+              ]
+            }
+          },
           "poll_interval_seconds": {
             "type": "integer",
             "minimum": 1
@@ -1869,6 +2081,8 @@
           "request_id",
           "poll_token",
           "expires_at",
+          "poll_expires_at",
+          "approval_methods",
           "poll_interval_seconds"
         ]
       },
@@ -1919,6 +2133,16 @@
           },
           "agent_name": {
             "type": "string"
+          },
+          "client": {
+            "const": "strands_bot"
+          },
+          "claim_pending": {
+            "type": "boolean"
+          },
+          "poll_expires_at": {
+            "type": "string",
+            "format": "date-time"
           },
           "agent_id": {
             "type": "string",
@@ -1978,9 +2202,28 @@
                 "replies",
                 "update",
                 "email:send:personal",
-                "delivery:read:own"
+                "delivery:read:own",
+                "email:send:approved"
               ]
             }
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "test_email": {
+                "type": "boolean"
+              },
+              "approved_recipients": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "version",
+              "test_email"
+            ]
           }
         },
         "required": [
@@ -1988,7 +2231,33 @@
           "name",
           "kind",
           "channel_ids",
-          "scopes"
+          "scopes",
+          "capabilities"
+        ]
+      },
+      "ApprovedRecipient": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "frequency": {
+            "enum": [
+              "instant",
+              "daily",
+              "weekly"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "frequency"
         ]
       },
       "Channel": {
@@ -2849,6 +3118,16 @@
       "SendEmail": {
         "type": "object",
         "properties": {
+          "recipient_id": {
+            "description": "Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.",
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "test": {
+            "description": "Classify a real, quota-counted email as a test. Excluded from scheduled delivery milestones.",
+            "type": "boolean"
+          },
           "subject": {
             "type": "string",
             "minLength": 1,
@@ -3159,8 +3438,16 @@
           "recipient_type": {
             "enum": [
               "verified_account",
-              "channel"
+              "channel",
+              "approved_recipient"
             ]
+          },
+          "test": {
+            "const": true
+          },
+          "recipient_id": {
+            "type": "string",
+            "format": "uuid"
           },
           "status_url": {
             "type": "string"
@@ -3196,7 +3483,9 @@
               "simulated",
               "delivered",
               "suppressed",
-              "bounced"
+              "bounced",
+              "awaiting_outcome",
+              "expired"
             ]
           },
           "counts": {

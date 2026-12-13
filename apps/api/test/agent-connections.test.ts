@@ -48,7 +48,8 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   const scopes = ['email:send:personal', 'delivery:read:own'];
   assert.deepEqual((await poll()).scopes, scopes);
   const profile = await (await f.call('/v1/me', undefined, headers, 'GET')).json();
-  assert.deepEqual(Object.keys(profile).sort(), ['channel_ids','id','kind','name','scopes']);
+  assert.deepEqual(Object.keys(profile).sort(), ['capabilities','channel_ids','id','kind','name','scopes']);
+  assert.deepEqual(profile.capabilities, { version: 1, test_email: true });
   assert.deepEqual(profile.scopes, scopes);
   const mail = { subject: 'Status', content: 'Current report', idempotency_key: 'test-message' };
   const sent = await f.call('/v1/email/send', mail, headers);
@@ -282,7 +283,7 @@ test('the emailed code confirms only its pending connection and creates one owne
   }
   assert.deepEqual(await (await poll()).json(), { status: 'pending' });
   const review = await (await f.post('/review', { verification_token })).json();
-  assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','scopes','status'].sort());
+  assert.deepEqual(Object.keys(review).sort(), ['email','agent_name','request_id','expires_at','poll_expires_at','scopes','status'].sort());
   assert.equal((await f.post('/approve-code', { poll_token: verification_token, code })).status, 410);
   assert.equal(await f.store.get('email:' + hash(email), 'meta'), undefined);
   for (const response of await Promise.all([verify(), verify(), verify()])) {
@@ -404,4 +405,120 @@ test('restricted, suppressed, expired and duplicate requests cannot claim an una
   assert.equal((await f.post('', { email, agent_name: 'Too many requests' })).status, 429);
   assert.equal((await f.post('', { email, agent_name: 'Agent', scopes: ['update'] })).status, 400);
   assert.equal((await f.post('', { email, agent_name: 'Agent', channel_id: 'other' })).status, 400);
+});
+
+test('an approval at 14:58 is recoverable after the deadline exactly once, until revoked', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const time = Date.now();
+  t.mock.timers.enable({ apis: ['Date'], now: time });
+  const start = await f.start('late@example.test');
+  const verification_token = await f.deliver(start.request_id);
+  const poll = () => f.post('/poll', { poll_token: start.poll_token });
+  assert.equal(Date.parse(start.poll_expires_at) - Date.parse(start.expires_at), 300_000);
+  t.mock.timers.tick(898_000);
+  const { agent_id } = await (await f.post('/approve', { verification_token })).json();
+  assert.ok(agent_id);
+  assert.equal((await (await f.post('/review', { verification_token })).json()).claim_pending, true);
+  assert.equal(await f.store.get('agent:' + agent_id, 'meta'), undefined);
+  t.mock.timers.tick(6000);
+  const responses = await Promise.all(Array.from({ length: 4 }, async () => (await poll()).json()));
+  for (const response of responses) {
+    assert.equal(response.agent_id, agent_id);
+    assert.equal(response.api_key, responses[0].api_key);
+  }
+  assert.equal((await (await f.post('/review', { verification_token })).json()).claim_pending, false);
+  assert.equal((await f.post('/cancel', { verification_token })).status, 409);
+  const agent = (await f.store.get('agent:' + agent_id, 'meta'))!;
+  const count = async () => (await f.store.get('workspace:' + agent.workspace_id, 'meta'))!.agent_count;
+  assert.equal(await count(), 1);
+  const headers = { Authorization: 'Bearer ' + responses[0].api_key };
+  assert.equal((await f.call('/v1/agent-connections/current', undefined, headers, 'DELETE')).status, 204);
+  assert.equal((await poll()).status, 410);
+  assert.equal(await count(), 0);
+});
+
+test('pending, abandoned and cancelled connections never allocate a credential or an agent slot', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const email = 'abandoned@example.test';
+  const requests = [];
+  for (let i = 0; i < 3; i++) {
+    const start = await f.start(email);
+    requests.push({ ...start, verification_token: await f.deliver(start.request_id) });
+  }
+  const [pending, cancelled, abandoned] = requests;
+  for (const { verification_token } of [cancelled, abandoned])
+    assert.equal((await f.post('/approve', { verification_token })).status, 200);
+  assert.equal((await f.post('/cancel', { verification_token: cancelled.verification_token })).status, 204);
+  assert.equal((await f.post('/poll', { poll_token: cancelled.poll_token })).status, 410);
+  const row = (await f.store.get('agent-connection:' + hash(abandoned.poll_token), 'meta'))!;
+  t.mock.timers.tick(901_000);
+  assert.equal((await f.post('/approve', { verification_token: pending.verification_token })).status, 410);
+  assert.equal((await f.post('/poll', { poll_token: pending.poll_token })).status, 410);
+  t.mock.timers.tick(300_000);
+  assert.equal((await f.post('/poll', { poll_token: abandoned.poll_token })).status, 410);
+  assert.equal((await f.store.get('workspace:' + row.workspace_id, 'meta'))?.agent_count, 0);
+  assert.equal(await f.store.get('agent:' + row.agent_id, 'meta'), undefined);
+  assert.equal(await f.store.get('key:' + row.credential_hash, 'meta'), undefined);
+});
+
+test('approval methods and invitation instructions depend only on safe names and known clients', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  for (const [agent_name, client, instruction] of [
+    ['Strands.bot', 'strands_bot', 'Connected apps → AgentPublish'],
+    ['Équipe 2.0', 'cli', 'CLI confirm prompt'],
+    ['Strands Bot', 'chat', 'in the conversation'],
+  ]) {
+    const data = { email: client + '@example.test', agent_name, client };
+    const started = await (await f.post('', data)).json();
+    assert.deepEqual(started.approval_methods, ['browser', 'code']);
+    const verification_token = await f.deliver(started.request_id);
+    const { text, html } = f.messages.at(-1)!.mail;
+    assert.ok(text.includes(agent_name.replaceAll('.', '[.]')));
+    assert.ok(text.includes(instruction));
+    const code = text.match(/^\d{8}$/m)![0];
+    for (const body of [text, html!]) assert.ok(body.includes(started.request_id) && body.indexOf(started.request_id) < body.indexOf(code));
+    assert.equal((await (await f.post('/review', { verification_token })).json()).agent_name, agent_name);
+    await f.store.write([{ put: { pk: 'suppressed:' + hash(data.email), sk: 'meta' } }]);
+    const muted = await (await f.post('', data)).json();
+    assert.deepEqual(muted.approval_methods, started.approval_methods);
+    assert.equal(await f.store.get('outbox', 'connection:' + muted.request_id), undefined);
+  }
+  const unsafe = await (await f.post('', { email: 'link@example.test', agent_name: 'https://example.test/path' })).json();
+  assert.deepEqual(unsafe.approval_methods, ['browser']);
+  assert.equal((await f.post('', { email: 'other@example.test', agent_name: 'Other', client: 'strands_bot' })).status, 400);
+  assert.equal((await f.post('', { email: 'other@example.test', agent_name: 'Other', return_url: 'https://example.test/' })).status, 400);
+});
+
+test('explicit tests are real, idempotent messages excluded from routine milestones', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture(); t.after(() => f.store.close());
+  const { request_id, poll_token } = await f.start('test-classification@example.test');
+  const verification_token = await f.deliver(request_id);
+  await f.post('/approve', { verification_token });
+  const { api_key, agent_id } = await (await f.post('/poll', { poll_token })).json();
+  const send = (body: unknown) => f.call('/v1/email/send', body, { Authorization: 'Bearer ' + api_key });
+  const mail = { subject: '[Test] Report', content: 'Test', idempotency_key: 'sample' };
+  const result = await send({ ...mail, test: true });
+  assert.equal(result.status, 202);
+  const testMessage = await result.json();
+  assert.equal(testMessage.test, true);
+  assert.equal((await (await send({ ...mail, test: true })).json()).post_id, testMessage.post_id);
+  assert.equal((await send({ ...mail, test: 'true' })).status, 400);
+  assert.equal((await send(mail)).status, 409);
+  const routine = () => f.store.query('agent:' + agent_id, { prefix: 'routine:' });
+  assert.equal((await routine()).items.length, 0);
+  assert.equal((await f.store.get('post:' + testMessage.post_id, 'meta'))?.test, true);
+  const jobs: Job[] = [];
+  f.worker.io.enqueue = async items => { jobs.push(...items); };
+  await f.worker.run({ kind: 'outbox', id: testMessage.post_id });
+  await f.worker.run(jobs[0]);
+  assert.equal(f.messages.at(-1)?.mail.subject, mail.subject);
+  const ordinary = { ...mail, idempotency_key: 'scheduled' };
+  const next = await (await send(ordinary)).json();
+  assert.equal((await (await send({ ...ordinary, test: false })).json()).post_id, next.post_id);
+  assert.deepEqual((await routine()).items.map(r => r.post_id), [next.post_id]);
 });

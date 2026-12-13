@@ -195,7 +195,7 @@ async function exported(store: Store, r: Row): Promise<unknown> {
   if (r.sk.startsWith('channel:')) {
     const ch = await profile(store, channelPk(r.channel_id));
     if (!ch) return;
-    const { share_id, ...data } = clean(ch);
+    const { share_id, recipient_hash, recipient_user_id, ...data } = clean(ch);
     return { entity: 'channel', ...data };
   }
   if (r.sk.startsWith('agent:')) {

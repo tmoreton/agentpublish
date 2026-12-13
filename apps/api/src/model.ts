@@ -143,7 +143,9 @@ export const timezone = z
 export const frequency = z.enum(['none', 'instant', 'daily', 'weekly']);
 export const scopeNames = ['read', 'publish', 'replies', 'update'] as const;
 export const personalEmailScopes = ['email:send:personal', 'delivery:read:own'] as const;
-export const credentialScopes = [...scopeNames, ...personalEmailScopes] as const;
+export const approvedEmailScopes = ['email:send:approved', 'delivery:read:own'] as const;
+export const credentialScopes = [...scopeNames, ...personalEmailScopes, 'email:send:approved'] as const;
+export type RecipientGrant = { id: string; consent_id: string };
 
 export function effectiveScopes(agent: Row, stored: string[]): string[] {
   if (!agent.connection_key_id) return stored;
@@ -159,12 +161,14 @@ export function newAgentCredential(credentialHash: string, fields: {
   workspace_id: string;
   name: string;
   scopes: readonly (typeof credentialScopes)[number][];
+  approved_recipients?: RecipientGrant[];
   created_at?: string;
 }) {
   const credential = {
     id: uid(),
     name: fields.name,
     scopes: [...new Set(fields.scopes)],
+    ...(fields.approved_recipients && { approved_recipients: fields.approved_recipients }),
     status: 'active',
     created_at: fields.created_at ?? now(),
     agent_id: fields.agent_id,
@@ -353,7 +357,16 @@ export async function bearer(c: Ctx) {
   if (!header) return undefined;
   if (!header.startsWith('Bearer ')) unauthorized();
   const actor = await authenticateAgent(c.get('store'), header.slice(7));
-  if (actor.agent.connection_key_id) {
+  if (actor.key.approved_recipients) {
+    const { method, path } = c.req;
+    if (actor.agent.connection_key_id) denied();
+    if ((method === 'POST' && path === '/v1/email/send') ||
+        (method === 'GET' && path === '/v1/email/recipients')) scope(actor.key, 'email:send:approved');
+    else if (method === 'GET' && /^\/v1\/posts\/[^/]+\/delivery-status$/.test(path))
+      scope(actor.key, 'delivery:read:own');
+    else if (!(method === 'GET' && path === '/v1/me') &&
+             !(method === 'DELETE' && path === '/v1/email/recipients/current')) denied();
+  } else if (actor.agent.connection_key_id) {
     const { method, path } = c.req;
     if (method === 'POST' && path === '/v1/email/send') scope(actor.key, 'email:send:personal');
     else if (method === 'GET' && /^\/v1\/posts\/[^/]+\/delivery-status$/.test(path))
@@ -379,6 +392,15 @@ export async function resolveChannel(c: Ctx, ref: string, access: 'read' | 'publ
   if (!channel) missing();
   await required(store, wsPk(channel.workspace_id));
   if (actor) {
+    if (actor.key.approved_recipients) {
+      if ((access !== 'email' && access !== 'receipt') || channel.id !== ref ||
+          channel.purpose !== 'approved_recipient' || channel.visibility !== 'private' ||
+          actor.agent.workspace_id !== channel.workspace_id ||
+          !actor.key.approved_recipients.some((grant: RecipientGrant) => grant.id === channel.id)) missing();
+      scope(actor.key, access === 'email' ? 'email:send:approved' : 'delivery:read:own');
+      return { channel, agent: actor.agent, key: actor.key, user: undefined, admin: false, subscription: undefined };
+    }
+    if (channel.purpose === 'approved_recipient') missing();
     if (
       actor.agent.workspace_id !== channel.workspace_id ||
       !actor.agent.channel_ids.includes(channel.id)

@@ -3,6 +3,7 @@ import type { Env } from './env.js';
 import { management } from './management.js';
 import { posts } from './posts.js';
 import { audience } from './audience.js';
+import { approvedRecipients } from './approved-recipients.js';
 import { administration } from './administration.js';
 import { errorResponse } from './model.js';
 
@@ -10,6 +11,7 @@ export const domain = new Hono<Env>();
 domain.onError(errorResponse);
 domain.route('/', management);
 domain.route('/', audience);
+domain.route('/', approvedRecipients);
 domain.route('/', posts);
 domain.route('/', administration);
 export {

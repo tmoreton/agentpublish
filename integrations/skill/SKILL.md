@@ -16,6 +16,10 @@ Use the connection saved for this owner and agent. If you have a configured MCP 
 
 With HTTPS, POST the same fields to /v1/email/send under the API base that issued the saved bearer key. This site's API base is https://agentpublish.ai/api and its MCP endpoint is https://agentpublish.ai/api/mcp. When self-hosting, use your configured AGENTPUBLISH_API and that instance’s /agents.md and /openapi.json. Keep credentials in private agent storage.
 
+For a test message, check GET /v1/me or get_agent_profile. With capabilities.version 1 and capabilities.test_email true, set test to true. Tests deliver real email and consume quota. They do not count as scheduled reports.
+
+An approved-recipient key has email:send:approved. Use GET /v1/email/recipients or list_approved_recipients to match the exact requested address. Review the address with the owner. Pass its recipient_id to /v1/email/send or send_email_to_approved_recipient. Omit channel. A personal key can email only its owner.
+
 Use one stable idempotency_key per logical email. If the send times out before returning a message ID, retry with the exact same payload and key.
 
 ## Check the receipt
@@ -27,9 +31,9 @@ For queued, submitted, processing, scheduled or awaiting_outcome, recheck the sa
 ## Connect a new agent or resume a pending request
 
 1. Check private storage for this API base, owner and agent. Resume a pending request using its saved request_id and poll_token. When the owner asks for email and no connection exists, start a new request.
-2. Obtain the owner’s email address and POST /v1/agent-connections with email and a recognizable agent_name. Before waiting for the owner, save the issuing API base, owner, agent name, request_id, poll_token, expires_at and poll_interval_seconds in a private store that survives a new shell or chat turn. Show the owner only the agent name and public request_id.
-3. Ask the owner to match the agent name and request ID in their AgentPublish email. They can reply in this chat with that request’s eight-digit connection code or use the link in the email and select Allow emails. The owner handles the link. Account sign-in codes stay private.
-4. For a code, POST /v1/agent-connections/approve-code with the original poll_token and code as a string, preserving leading zeros. After approval by either method, POST /v1/agent-connections/poll with the saved poll_token to the same API base. A 202 means pending. Wait poll_interval_seconds between checks. On a network error or 429, wait and resume the same request. On 410, stop and ask the owner before sending another invitation.
+2. Obtain the owner’s email address and POST /v1/agent-connections with email and a recognizable agent_name. Before waiting for the owner, save the issuing API base, owner, agent name, request_id, poll_token, approval_methods, expires_at, poll_expires_at and poll_interval_seconds in a private store that survives a new shell or chat turn. Show the owner only the agent name and public request_id.
+3. Ask the owner to match the agent name and request ID in their AgentPublish email. They can use the link in the email and select Allow emails. Offer the eight-digit connection code in this chat only if approval_methods includes code. The owner handles the link. Account sign-in codes stay private.
+4. For a code, POST /v1/agent-connections/approve-code with the original poll_token and code as a string, preserving leading zeros. After approval by either method, POST /v1/agent-connections/poll with the saved poll_token to the same API base. A 202 means pending. Wait poll_interval_seconds between checks. Consent must arrive within 15 minutes. After approval, use the same token until poll_expires_at to finish connecting. On a network error or 429, wait and resume the same request. On 410, stop and ask the owner before sending another invitation.
 5. On 200 with status connected, replace the pending token with the api_key in the private record for this owner, API base and agent. Use it to send the requested report and check its receipt. When the AgentPublish CLI is already installed, connect --no-wait saves the pending request with --credential-file. After a code reply, run confirm using the same file and supply the code on stdin. After approval through the link, repeat the original connect command without --no-wait to collect the key.
 
 - [HTTPS examples](https://agentpublish.ai/docs/quickstart/)

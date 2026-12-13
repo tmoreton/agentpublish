@@ -12,6 +12,9 @@ type RequestDetails = {
   agent_id?: string
   email: string
   expires_at: string
+  poll_expires_at?: string
+  claim_pending?: boolean
+  client?: 'strands_bot'
   status: 'pending' | 'approved'
 }
 
@@ -19,6 +22,7 @@ export default function ApproveConnection() {
   const token = useRef('')
   const [request, setRequest] = useState<RequestDetails>()
   const [error, setError] = useState('')
+  const [cancelled, setCancelled] = useState(false)
   const [recovery, setRecovery] = useState<'settings' | 'support'>()
   const task = useAction()
 
@@ -44,16 +48,60 @@ export default function ApproveConnection() {
   }, [])
 
   const approved = request?.status === 'approved'
+  const waiting = approved && request?.claim_pending
+  useEffect(() => {
+    if (!waiting) return
+    const controller = new AbortController()
+    let timer: number
+    const refresh = async () => {
+      try {
+        const details = await api<RequestDetails>('/v1/agent-connections/review', {
+          body: { verification_token: token.current }, signal: controller.signal,
+        })
+        if (controller.signal.aborted) return
+        setError('')
+        setRequest(details)
+        if (!details.claim_pending) return
+      } catch (cause) {
+        if (controller.signal.aborted) return
+        if (cause instanceof ApiError && cause.status === 410) {
+          setRequest(undefined)
+          setError('This request is no longer available. Check your app before starting again.')
+          return
+        }
+        setError('Could not check the connection. Retrying…')
+      }
+      timer = window.setTimeout(refresh, 5000)
+    }
+    timer = window.setTimeout(refresh, 2000)
+    return () => { controller.abort(); clearTimeout(timer) }
+  }, [waiting])
   return (
     <Outer account>
       <div className={'ap-auth ' + styles.confirmation}>
-        <h1>{approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
+        <h1>{cancelled ? 'Request cancelled' : waiting ? 'Email access approved' : approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
         <Notice>{error || task.error}</Notice>
         {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
         {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
         <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
-        {!request && !error && <p role="status">Loading your request…</p>}
-        {request && (approved ? (
+        {cancelled && <p role="status">This request can no longer be used to connect. You can close this page.</p>}
+        {!cancelled && !request && !error && <p role="status">Loading your request…</p>}
+        {request && (waiting ? (
+          <>
+            <p className="ap-intro" role="status">Waiting for <bdi>{request.agent_name}</bdi> to finish connecting.</p>
+            <p>Return to the app that started this request{request.poll_expires_at && <> before {timeLabel(request.poll_expires_at)}</>}.</p>
+            {request.client === 'strands_bot' && <p><a href="https://strands.bot/#apps" rel="noreferrer">Return to Strands.bot → Connected apps</a></p>}
+            <button className="apub-btn apub-secondary" type="button" disabled={task.busy} onClick={() => {
+              void task.run(async () => {
+                await api('/v1/agent-connections/cancel', { body: { verification_token: token.current } })
+                token.current = ''
+                setError('')
+                setCancelled(true)
+                setRequest(undefined)
+              })
+            }}>Cancel connection</button>
+          </>
+        ) : approved ? (
           <>
             <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>
             <a className="apub-btn apub-secondary" href={request.agent_id ? personalAgentUrl(request.agent_id) : '/dashboard/?view=agents'}>Manage this agent <ArrowRight size={16} aria-hidden="true" /></a>
@@ -62,12 +110,13 @@ export default function ApproveConnection() {
           <>
             <p className="ap-intro"><strong><bdi>{request.agent_name}</bdi></strong> would like to send updates to <strong><bdi>{request.email}</bdi></strong>.</p>
             <p>Confirm once. This agent can email you and check whether its messages were delivered.</p>
+            <p className={styles.reference}>Match the request ID in your app<br /><code>{request.request_id}</code></p>
             <button className="apub-btn apub-primary" type="button" disabled={task.busy} onClick={() => {
               void task.run(async () => {
                 setRecovery(undefined)
                 try {
                   const approval = await api<{status: 'approved'; agent_id: string}>('/v1/agent-connections/approve', { body: { verification_token: token.current } })
-                  setRequest({ ...request, ...approval })
+                  setRequest({ ...request, ...approval, claim_pending: Boolean(request.poll_expires_at) })
                 } catch (error) {
                   if (error instanceof ApiError) {
                     if (error.code === 'delivery_disabled') setRecovery('settings')
@@ -75,13 +124,11 @@ export default function ApproveConnection() {
                   }
                   throw error
                 }
-                token.current = ''
               })
             }}>{task.busy ? 'Confirming…' : 'Allow emails'} <ArrowRight size={16} aria-hidden="true" /></button>
             <details className={styles.details}>
               <summary>Request details</summary>
               <dl>
-                <dt>Request ID</dt><dd><code>{request.request_id}</code></dd>
                 <dt>Expires</dt><dd>{timeLabel(request.expires_at)}</dd>
               </dl>
             </details>

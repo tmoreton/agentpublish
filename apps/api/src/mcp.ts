@@ -54,8 +54,21 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
   const id = z.string().min(1).max(120),
     enc = encodeURIComponent;
   const personal = Boolean(actor.agent.connection_key_id);
-  const message = emailInput.omit({ channel: true }).shape;
-  if (!personal) {
+  const approved = Boolean(actor.key.approved_recipients);
+  const message = emailInput.omit({ channel: true, recipient_id: true }).shape;
+  if (approved) {
+    server.registerTool(
+      'list_approved_recipients',
+      { description: 'List active, verified recipients approved for this key.', inputSchema: page },
+      args => call('GET', '/v1/email/recipients', undefined, args),
+    );
+    server.registerTool(
+      'send_email_to_approved_recipient',
+      { description: 'Send to one approved recipient ID after reviewing the destination and message.',
+        inputSchema: { ...message, recipient_id: z.uuid() } },
+      args => call('POST', '/v1/email/send', args),
+    );
+  } else if (!personal) {
     server.registerTool(
       'list_channels',
       { description: 'List channels assigned to this agent.', inputSchema: page },
@@ -140,7 +153,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
     },
     () => call('GET', '/v1/me'),
   );
-  if (!personal || actor.key.scopes.includes('email:send:personal')) {
+  if (!approved && (!personal || actor.key.scopes.includes('email:send:personal'))) {
     server.registerTool(
       'send_email_to_me',
       {

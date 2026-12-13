@@ -19,6 +19,8 @@ export function ChannelForm({
 }) {
   const [name, setName] = useState(channel?.name || ''),
     [desc, setDesc] = useState(channel?.description || ''),
+    [single, setSingle] = useState(false),
+    [email, setEmail] = useState(''),
     [vis, setVis] = useState<Visibility>(channel?.visibility || 'private')
   const task = useAction()
   async function submit(e: FormEvent) {
@@ -27,7 +29,7 @@ export function ChannelForm({
       const result = await api<Channel>('/v1/channels' + (channel ? '/' + channel.id : ''), {
         workspace,
         method: channel ? 'PATCH' : 'POST',
-        body: { name, description: desc, visibility: vis },
+        body: { name, description: desc, visibility: vis, ...(single && { recipient_email: email.trim() }) },
       })
       onSave(result)
     })
@@ -48,7 +50,7 @@ export function ChannelForm({
       </Field>
       <Field label="Visibility">
         <select
-          disabled={channel?.purpose === 'personal_inbox'}
+          disabled={Boolean(channel?.purpose) || single}
           value={vis}
           onChange={(e) => setVis(e.target.value as Visibility)}
         >
@@ -57,6 +59,18 @@ export function ChannelForm({
           <option value="public">Public · anyone can read</option>
         </select>
       </Field>
+      {!channel && vis === 'private' && <>
+        <label className="ap-check">
+          <input type="checkbox" checked={single} onChange={e => setSingle(e.target.checked)} />
+          Invite one verified recipient
+        </label>
+        {single && <>
+          <Field label="Recipient email">
+            <input type="email" autoComplete="off" required maxLength={254} value={email} onChange={e => setEmail(e.target.value)} />
+          </Field>
+          <p className="ap-note">Only this address can subscribe. This channel stays private. After they accept the email invitation, choose a dashboard agent and generate a recipient key. Workspace owners only.</p>
+        </>}
+      </>}
       {vis === 'unlisted' && (
         <p className="ap-note">
           Anyone who receives or forwards the share link can read this channel. Choose Private for
@@ -65,7 +79,7 @@ export function ChannelForm({
       )}
       <Notice>{task.error}</Notice>
       <button disabled={task.busy} className="ap-button primary">
-        {channel ? 'Save changes' : 'Create channel'}
+        {channel ? 'Save changes' : single ? 'Create and send invitation' : 'Create channel'}
       </button>
     </form>
   )
@@ -273,9 +287,9 @@ export function ChannelPanel({
         </div>
       </div>
       <div className="ap-toolbar">
-        <button className="ap-button" onClick={() => setModal('delivery')}>
+        {(channel.purpose !== 'approved_recipient' || channel.subscription) && <button className="ap-button" onClick={() => setModal('delivery')}>
           {channel.subscription ? 'Delivery preferences' : 'Subscribe'}
-        </button>
+        </button>}
         {share && channel.visibility !== 'private' && (
           <CopyButton value={share} label="Copy share link" />
         )}
@@ -287,7 +301,10 @@ export function ChannelPanel({
       </div>
       <p className="ap-note">
         {channel.subscriber_count !== undefined && <>{channel.subscriber_count} subscribers · </>}
-        {agents
+        {channel.purpose === 'approved_recipient'
+          ? channel.subscription ? 'Private email updates' : channel.subscriber_count
+            ? 'Manage recipient keys in Agents.' : 'Waiting for the recipient to subscribe.'
+          : agents
           .filter((a) => a.channel_ids.includes(channel.id))
           .map((a) => a.name)
           .join(', ') || 'No publishing agents listed'}

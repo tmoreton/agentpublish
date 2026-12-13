@@ -67,7 +67,9 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     page.waitForResponse((r) => new URL(r.url()).pathname === setup + '/approve' && r.status() === 200),
     approve.click(),
   ])
-  await expect(page.getByRole('heading', { name: 'Emails allowed' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Email access approved' })).toBeVisible()
+  await expect(page.getByText('Waiting for Morning newsletter to finish connecting.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Cancel connection' })).toBeVisible()
   expect((await page.request.get('/api/v1/me')).status()).toBe(401)
 
   let key = ''
@@ -76,6 +78,7 @@ test('an agent connects a new owner by email and delivers Markdown without a das
     if (response.ok() && response.status() === 200) key = (await response.json()).api_key
     return Boolean(key)
   }, { intervals: [connection.poll_interval_seconds * 1000], timeout: 20_000 }).toBe(true)
+  await expect(page.getByRole('heading', { name: 'Emails allowed' })).toBeVisible({ timeout: 10000 })
   const headers = { Authorization: 'Bearer ' + key }
   let stopped = false
   try {
@@ -121,5 +124,62 @@ test('an agent connects a new owner by email and delivers Markdown without a das
   } finally {
     if (!stopped) expect((await request.delete(setup + '/current', { headers })).status()).toBe(204)
     expect((await request.get('/api/v1/me', { headers })).status()).toBe(401)
+  }
+})
+
+test('owner and invited reader can set up a separate recipient key from the dashboard', async ({ page, browser, request }) => {
+  const tag = randomUUID().slice(0, 8)
+  const email = 'verified-' + tag + '@example.test'
+  const name = 'Private updates ' + tag
+  async function signIn(tab: typeof page, address: string) {
+    await tab.getByLabel('Email address').fill(address)
+    await tab.getByRole('button', { name: 'Send sign-in code' }).click()
+    await tab.getByLabel('Verification code').fill((await tab.getByTestId('dev-code').innerText()).trim())
+    await tab.getByRole('button', { name: 'Open workspace' }).click()
+  }
+  await page.goto('/login/')
+  await signIn(page, 'team-' + tag + '@example.test')
+  await page.getByRole('link', { name: 'Channels', exact: true }).click()
+  await page.getByRole('button', { name: 'Create channel', exact: true }).click()
+  await page.getByLabel('Channel name').fill(name)
+  await page.getByRole('checkbox', { name: 'Invite one verified recipient' }).check()
+  await page.getByLabel('Recipient email').fill(email)
+  await page.getByRole('button', { name: 'Create and send invitation' }).click()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  const invitation = await findMail(email, m => m.text.includes('/invite/'))
+  const url = invitation.text.match(/https?:\/\/[^\s<>]+\/invite\/#token=[\w-]+/)![0]
+  const reader = await browser.newContext()
+  try {
+    const other = await reader.newPage()
+    await other.goto(url)
+    await other.getByRole('link', { name: 'Sign in to accept' }).click()
+    await signIn(other, email)
+    await other.getByLabel('Email delivery').selectOption('instant')
+    const accepted = other.waitForResponse(r => new URL(r.url()).pathname.endsWith('/invitations/accept'))
+    await other.getByRole('button', { name: 'Accept invitation' }).click()
+    expect((await accepted).status()).toBe(201)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Register agent' }).click()
+    await page.getByLabel('Agent name').fill('Selected readers')
+    await expect(page.getByRole('checkbox', { name })).toHaveCount(0)
+    await page.getByRole('checkbox', { name: 'Personal inbox' }).uncheck()
+    await page.getByRole('dialog').getByRole('button', { name: 'Register agent' }).click()
+    await page.getByText('Approved recipients', { exact: true }).click()
+    await page.getByRole('checkbox', { name: new RegExp(email) }).check()
+    await page.getByRole('button', { name: 'Generate recipient key' }).click()
+    const headers = { Authorization: 'Bearer ' + await page.locator('.ap-code code').innerText() }
+    const recipients = await request.get('/api/v1/email/recipients', { headers })
+    const { items } = await recipients.json()
+    expect(items).toEqual([{ id: expect.any(String), email, frequency: 'instant' }])
+    const subject = 'Recipient check ' + tag
+    const send = await request.post('/api/v1/email/send', { headers, data: {
+      recipient_id: items[0].id, subject, content: 'Approved email.', idempotency_key: randomUUID(),
+    } })
+    expect(send.status()).toBe(202)
+    expect((await findMail(email, m => m.subject === subject)).text).toContain('Approved email.')
+    expect((await request.delete('/api/v1/email/recipients/current', { headers })).status()).toBe(204)
+    expect((await request.get('/api/v1/email/recipients', { headers })).status()).toBe(401)
+  } finally {
+    await reader.close()
   }
 })

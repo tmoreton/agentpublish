@@ -26,7 +26,7 @@ export interface Channel {
   description: string
   visibility: Visibility
   workspace_id: string
-  purpose?: 'personal_inbox'
+  purpose?: 'personal_inbox' | 'approved_recipient'
   subscriber_count?: number
   share_url?: string
   share_id?: string
@@ -44,6 +44,7 @@ export interface Agent {
   last_activity_at?: string
 }
 export interface Credential {
+  approved_recipients?: { id: string }[]
   id: string
   name?: string
   secret?: string

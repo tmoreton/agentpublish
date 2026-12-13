@@ -5,6 +5,7 @@ import type { Store, Row, Op } from './store.js';
 import { attachmentIds, attachmentReferences } from './attachment-validation.js';
 import { sharedChannel } from './management.js';
 import { suppressKey } from './delivery.js';
+import { approvedDestination } from './approved-recipients.js';
 import {
   atomic,
   bearer,
@@ -109,7 +110,8 @@ export const publishInput = changes.extend({
 });
 export const posts = new Hono<Env>();
 function publicPost(post: Row) {
-  const { idempotency_key, metadata, ...body } = clean(post);
+  const { idempotency_key, metadata, approved_key_id, approved_consent_id, approved_subscription_id,
+    approved_recipient_id, ...body } = clean(post);
   return body;
 }
 async function renderPost(c: Ctx, post: Row, internal = false, shareId?: string) {
@@ -127,7 +129,7 @@ function sizeCheck(data: unknown) {
   if (Buffer.byteLength(JSON.stringify(data)) > 100_000)
     fail(413, 'post_too_large', 'Posts may contain up to 100 KB of data.');
 }
-async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>) {
+async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false) {
   const store = c.get('store');
   const { channel: ref, idempotency_key: bodyKey, ...bodyFields } = body;
   const fromHeader = c.req.header('Idempotency-Key');
@@ -140,6 +142,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
   const access = authorized ?? await resolveChannel(c, ref, 'publish'),
     { agent, channel, key } = access;
   if (!agent || !key) denied();
+  const target = key.approved_recipients ? await approvedDestination(store, key, channel) : undefined;
   const created_at = now(),
     id = uid(),
     wk = wsPk(channel.workspace_id),
@@ -154,6 +157,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
     links: [],
     metadata: {},
     ...bodyFields,
+    ...(testSend && { test: true }),
   };
   const post = {
     pk: postPk(id),
@@ -168,10 +172,12 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
     created_at,
     idempotency_key,
     ...(agent.connection_key_id && { personal_recipient_id: channel.owner_id }),
+    ...(target && { approved_key_id: key.id, approved_recipient_id: target.sub.subscriber_id,
+      approved_subscription_id: target.sub.id, approved_consent_id: target.sub.consent_id }),
   };
-  const refData = { post_id: id, channel_id: channel.id, created_at };
+  const refData = { post_id: id, channel_id: channel.id, created_at, ...(authorized && { test: testSend }) };
   const ik = idempotency_key ? 'idempotency:' + hash(idempotency_key) : undefined;
-  const fingerprint = hash(JSON.stringify([channel.id, fields]));
+  const fingerprint = hash(JSON.stringify(target ? [channel.id, fields, key.id, target.sub.consent_id] : [channel.id, fields]));
   const outcome = await atomic(async () => {
     const [old, workspace, count, rate, agentCount] = await Promise.all([
       ik ? store.get(agent.pk, ik) : undefined,
@@ -217,6 +223,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
       guard(key),
       guard(channel),
       guard(workspace),
+      ...(target?.checks ?? []),
       { put: post, if: 'absent' },
       create(channel.pk, sort, refData),
       create(agent.pk, sort, refData),
@@ -228,6 +235,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
         channel_id: channel.id,
         created_at,
         ...(post.personal_recipient_id && { personal_recipient_id: post.personal_recipient_id }),
+        ...(target && { approved_recipient_id: target.sub.subscriber_id, approved_subscription_id: target.sub.id }),
       }),
       bucket(wk, 'posts:' + created_at.slice(0, 7), count, expiry + 90 * 86400),
       bucket(agent.pk, 'rate:' + created_at.slice(0, 16), rate, expiry + 120),
@@ -236,6 +244,9 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authoriz
     ops.push(
       ...(await attachmentReferences(store, channel.id, agent.id, id, [], attachmentIds(body))),
     );
+    // Keep the monitoring index compatible with scheduled agents. Tests still consume quota.
+    if (post.personal_recipient_id && !testSend)
+      ops.push(create(agent.pk, 'routine:' + created_at + ':' + id, refData));
     if (ik) ops.push(create(agent.pk, ik, { post_id: id, fingerprint }));
     await store.write(ops);
     return { item: post, created: true };
@@ -287,6 +298,8 @@ posts.post(
   }),
 );
 export const emailInput = z.strictObject({
+  recipient_id: z.uuid().optional().describe('Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.'),
+  test: z.boolean().optional().describe('Classify a real, quota-counted email as a test. Excluded from scheduled delivery milestones.'),
   subject: z.string().trim().min(1).max(250),
   content: z.string().min(1).max(64000),
   format: z.enum(['markdown', 'text']).optional(),
@@ -301,9 +314,12 @@ posts.post(
       store = c.get('store'),
       actor = await bearer(c);
     if (!actor) fail(401, 'unauthorized', 'Supply a scoped agent credential.');
-    if (actor.agent.connection_key_id && args.blocks?.some(b => b.type === 'attachment'))
-      fail(403, 'forbidden', 'Personal email credentials cannot reference stored attachments.');
-    const ref = args.channel ?? actor.workspace.personal_channel_id;
+    const approved = Boolean(actor.key.approved_recipients);
+    if (args.recipient_id && args.channel) fail(400, 'invalid_destination', 'Choose one destination.');
+    if (approved !== Boolean(args.recipient_id)) denied();
+    if ((actor.agent.connection_key_id || approved) && args.blocks?.some(b => b.type === 'attachment'))
+      fail(403, 'forbidden', 'Email-only credentials cannot reference stored attachments.');
+    const ref = args.recipient_id ?? args.channel ?? actor.workspace.personal_channel_id;
     if (!ref) fail(400, 'destination_required', 'Choose an authorized channel for this workspace.');
     const access = await resolveChannel(c, ref, 'email');
     const { channel } = access;
@@ -334,13 +350,15 @@ posts.post(
       content_format: args.format ?? 'markdown',
       ...(args.blocks && { blocks: args.blocks }),
       idempotency_key: args.idempotency_key,
-    }, access);
+    }, access, args.test);
     return c.json(
       {
         message_id: item.id,
         post_id: item.id,
         status: 'queued',
-        recipient_type: channel.purpose === 'personal_inbox' ? 'verified_account' : 'channel',
+        ...(args.test && { test: true }),
+        recipient_type: approved ? 'approved_recipient' : channel.purpose === 'personal_inbox' ? 'verified_account' : 'channel',
+        ...(approved && { recipient_id: channel.id }),
         status_url: '/v1/posts/' + item.id + '/delivery-status',
         url: site() + '/post/?id=' + item.id,
       },
@@ -352,6 +370,7 @@ posts.get('/v1/posts/:id/delivery-status', async (c) => {
   const store = c.get('store'), actor = await bearer(c),
     post = await required(store, postPk(c.req.param('id')));
   if (actor?.agent.connection_key_id && post.agent_id !== actor.agent.id) missing();
+  if (actor?.key.approved_recipients && post.approved_key_id !== actor.key.id) missing();
   const a = await resolveChannel(c, post.channel_id, 'receipt');
   if (a.agent ? a.agent.id !== post.agent_id : !a.admin) denied();
   const after = cursor(c);

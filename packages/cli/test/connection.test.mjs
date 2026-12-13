@@ -24,12 +24,16 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
     }
     if (req.url === '/api/v1/agent-connections') {
       starts++;
-      return reply(202, { poll_token: token, request_id: 'test-request', poll_interval_seconds: 5, expires_at: new Date(Date.now() + 60_000).toISOString() });
+      assert.equal(JSON.parse(body).client, 'cli');
+      return reply(202, { poll_token: token, request_id: 'test-request', poll_interval_seconds: 5,
+        expires_at: new Date(Date.now() + 60_000).toISOString(), poll_expires_at: new Date(Date.now() + 360_000).toISOString() });
     }
     if (req.url === '/api/v1/agent-connections/poll' && JSON.parse(body).poll_token === token) {
       if (++polls === 1) return reply(503, {});
       return reply(200, { status: 'connected', api_key: key, agent_id: 'agent', channel_id: 'inbox' });
     }
+    if (req.url === '/api/v1/me') return reply(200, { capabilities: { version: 1, test_email: true } });
+    if (req.url === '/api/v1/email/recipients') return reply(200, { items: [{ id: 'approved' }] });
     if (req.url === '/api/v1/email/send' && req.headers.authorization === 'Bearer ' + key) {
       email = JSON.parse(body);
       return reply(202, { status: 'queued', post_id: 'post' });
@@ -45,7 +49,9 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   });
   const setup = ['connect', '--email', 'owner@example.test', '--name', 'Reporting agent'];
   await assert.rejects(cli(setup), /Resume with the same file/);
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).status, 'pending');
+  const state = JSON.parse(await readFile(file, 'utf8'));
+  assert.equal(state.status, 'pending');
+  await writeFile(file, JSON.stringify({ ...state, expires_at: new Date(Date.now() - 4000).toISOString() }));
   const { stdout, stderr } = await cli(setup);
   assert.equal(starts, 1);
   assert.equal(JSON.parse(stdout).status, 'connected');
@@ -57,6 +63,10 @@ test('resumes an interrupted connection, binds credentials to the API and sends 
   await writeFile(report, '## Results\n\nAll checks passed.');
   await cli(['email', '--file', report, '--title', 'Status', '--idempotency-key', 'test-report']);
   assert.deepEqual(email, { content: '## Results\n\nAll checks passed.', subject: 'Status', format: 'markdown', idempotency_key: 'test-report' });
+  assert.equal(JSON.parse((await cli(['recipients'])).stdout).items[0].id, 'approved');
+  await cli(['email', '--file', report, '--title', 'Test', '--idempotency-key', 'another', '--recipient-id', 'approved', '--test']);
+  assert.equal(email.recipient_id, 'approved');
+  assert.equal(email.test, true);
 });
 
 test('an agent can request approval, receive a code later and save the connection without a waiting process', async (t) => {

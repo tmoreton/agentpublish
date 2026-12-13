@@ -17,4 +17,5 @@
 .details dl { margin: 0; }
 .details dt { margin-top: 8px; }
 .details dd { margin: 0; color: var(--ink); }
-.details code { font-family: 'IBM Plex Mono', monospace; font-size: .85em; }
+.reference { font-size: .875rem; overflow-wrap: anywhere; }
+.reference code { font-family: 'IBM Plex Mono', monospace; font-size: .85em; }

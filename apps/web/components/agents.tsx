@@ -29,6 +29,18 @@ function Setup({
     process.env.NEXT_PUBLIC_AGENTFEED_API ||
     location.origin + '/api'
   const inbox = channels.find((c) => c.id === channel)?.purpose === 'personal_inbox'
+  if (credential.approved_recipients) return (
+    <section className="ap-stack">
+      <h3>Approved recipient key</h3>
+      <p>This key can send to the selected recipients and check its own receipts. Save it now. It appears only once.</p>
+      <div className="ap-code">
+        <code>{credential.secret}</code>
+        <CopyButton value={credential.secret || ''} label="Copy recipient key" />
+      </div>
+      <p>In Strands.bot, open Connected apps → AgentPublish recipients and paste this key.</p>
+      <p className="ap-note">For other clients, list approved IDs with <code>GET /v1/email/recipients</code> and pass one <code>recipient_id</code> to <code>POST /v1/email/send</code>.</p>
+    </section>
+  )
   const cmd =
     method === 'MCP'
       ? 'codex mcp add agentpublish --url "' +
@@ -69,6 +81,7 @@ function Setup({
           secret: credential.secret,
           body: {
             subject: 'Agent connected',
+            test: true,
             content: 'This test email confirms the connection to AgentPublish.',
             idempotency_key: key,
           },
@@ -176,7 +189,7 @@ function AgentForm({
     }),
     [ids, setIds] = useState(
       agent?.channel_ids ||
-        ([(channels.find((c) => c.purpose === 'personal_inbox') || channels[0])?.id].filter(
+        ([(channels.find((c) => c.purpose === 'personal_inbox') || channels.find(c => !c.purpose))?.id].filter(
           Boolean,
         ) as string[]),
     )
@@ -217,7 +230,7 @@ function AgentForm({
       </Field>
       <fieldset disabled={Boolean(agent?.connection_key_id)}>
         <legend>Authorized channels</legend>
-        {channels.map((c) => (
+        {channels.filter(c => c.purpose !== 'approved_recipient').map((c) => (
           <label className="ap-check" key={c.id}>
             <input
               type="checkbox"
@@ -229,7 +242,9 @@ function AgentForm({
         ))}
       </fieldset>
       <Notice>{task.error}</Notice>
-      <button className="ap-button primary" disabled={task.busy || !ids.length}>
+      {channels.some(c => c.purpose === 'approved_recipient') &&
+        <p className="ap-note">Single-recipient channels use separate keys. Open the registered agent to select verified recipients.</p>}
+      <button className="ap-button primary" disabled={task.busy || (!ids.length && !channels.some(c => c.purpose === 'approved_recipient'))}>
         {agent ? 'Save agent' : 'Register agent'}
       </button>
     </form>
@@ -249,17 +264,23 @@ function ManageAgent({
   refresh: () => void
 }) {
   const [agent, setAgent] = useState(initial),
+    [showRecipients, setShowRecipients] = useState(false),
+    [selected, setSelected] = useState<string[]>([]),
     [edit, setEdit] = useState(false),
     [credential, setCredential] = useState<Credential>(),
     [confirm, setConfirm] = useState(''),
     [scopes, setScopes] = useState(['read', 'publish', 'replies', 'update'])
   const keys = usePages<Credential>('/v1/agents/' + agent.id + '/credentials', workspace),
     task = useAction()
-  async function generate() {
+  const recipients = usePages<{id: string; email: string; frequency: string}>(
+    showRecipients && !agent.connection_key_id ? '/v1/email/recipients' : undefined, workspace,
+  )
+  async function generate(recipientIds?: string[]) {
     await task.run(async () => {
       const key = await api<Credential>('/v1/agents/' + agent.id + '/credentials', {
         workspace,
-        body: agent.connection_key_id ? { name: 'Email sending key' } : { name: 'Publishing key', scopes },
+        body: recipientIds ? { name: 'Approved recipient key', recipient_ids: recipientIds } :
+          agent.connection_key_id ? { name: 'Email sending key' } : { name: 'Publishing key', scopes },
       })
       setCredential(key)
       keys.refresh()
@@ -339,6 +360,9 @@ function ManageAgent({
                     <div>
                       <strong>{k.name || 'Publishing key'}</strong>
                       <small>{timeLabel(k.created_at)}</small>
+                      {k.approved_recipients?.map(r => <small key={r.id}>
+                        {channels.find(c => c.id === r.id)?.name || 'Single-recipient channel'}
+                      </small>)}
                     </div>
                     <button className="ap-text" onClick={() => setConfirm(k.id)}>
                       Revoke key
@@ -376,7 +400,7 @@ function ManageAgent({
                   <button
                     className="ap-button primary"
                     disabled={task.busy || !scopes.length || agent.status === 'revoked'}
-                    onClick={generate}
+                    onClick={() => generate()}
                   >
                     <KeyRound size={16} />
                     Generate credential
@@ -385,6 +409,28 @@ function ManageAgent({
               )}
             </div>
           </CredentialPanel>
+          {!personal && agent.status === 'active' && <details onToggle={e => setShowRecipients(e.currentTarget.open)}>
+            <summary>Approved recipients</summary>
+            <div className="ap-stack">
+              <p className="ap-note">Workspace owners can issue a separate key for up to ten verified addresses. To invite someone, create a private channel and choose “Invite one verified recipient”.</p>
+              {recipients.data.map(r => (
+                <label className="ap-check" key={r.id}>
+                  <input type="checkbox" checked={selected.includes(r.id)}
+                    disabled={!selected.includes(r.id) && selected.length >= 10}
+                    onChange={e => setSelected(e.target.checked ? [...selected, r.id] : selected.filter(id => id !== r.id))} />
+                  <bdi>{r.email}</bdi> · {r.frequency}
+                </label>
+              ))}
+              <PageEnd list={recipients} />
+              {!recipients.loading && !recipients.data.length && !recipients.error && <p>No active verified recipients yet.</p>}
+              <button className="ap-button" onClick={() => { setSelected([]); recipients.refresh() }}>Refresh recipients</button>
+              <button className="ap-button primary"
+                disabled={task.busy || !selected.length || !selected.every(id => recipients.data.some(r => r.id === id))}
+                onClick={() => generate(selected)}>
+                Generate recipient key
+              </button>
+            </div>
+          </details>}
         </div>
       )}
       <Notice>{task.error}</Notice>

@@ -74,6 +74,9 @@ async function subscribe(
     }
     const active = old?.status === 'active',
       admin = member && ['owner', 'administrator'].includes(member.role);
+    const single = ch.purpose === 'approved_recipient';
+    if (single && (ch.visibility !== 'private' || hash(user.email.toLowerCase()) !== ch.recipient_hash ||
+        (ch.recipient_user_id && ch.recipient_user_id !== user.id) || (!active && !invite))) missing();
     if (
       !invite &&
       !admin &&
@@ -97,9 +100,11 @@ async function subscribe(
       frequency: prefs.frequency ?? old?.frequency ?? account?.frequency ?? 'daily',
       timezone: prefs.timezone ?? old?.timezone ?? account?.timezone ?? 'UTC',
       push: prefs.push ?? old?.push ?? false,
+      ...(single && { consent_id: active ? old.consent_id : uid(), push: false }),
       created_at,
     };
-    if (!active) extra.push(update(ch, { subscriber_count: ch.subscriber_count + 1 }));
+    if (!active) extra.push(update(ch, { subscriber_count: ch.subscriber_count + 1,
+      ...(single && { recipient_user_id: user.id }) }));
     else extra.push(guard(ch));
     if (!old)
       extra.push(
@@ -215,11 +220,14 @@ audience.post('/v1/channels/:id/invitations', async (c) => {
     const { channel, workspace, user, member, store } = await adminChannel(c, c.req.param('id'));
     if (channel.purpose === 'personal_inbox')
       fail(400, 'private_inbox', 'Create another channel to invite subscribers.');
+    if (channel.purpose === 'approved_recipient' &&
+        (member.role !== 'owner' || channel.recipient_hash !== emailHash)) denied();
     const recipientKey = 'invite-recipient:' + emailHash;
     const previous = await store.get(channel.pk, recipientKey);
     if (previous && previous.ttl > Date.now() / 1000) {
       const invite = await store.get(channel.pk, 'invite:' + previous.id);
-      if (invite && invite.ttl > Date.now() / 1000)
+      if (invite && invite.ttl > Date.now() / 1000 &&
+          !(channel.purpose === 'approved_recipient' && invite.status === 'accepted' && !channel.subscriber_count))
         return c.json(publicInvitation(invite), 200);
     }
     const emailKey = 'invited-email:' + emailHash;
@@ -227,7 +235,7 @@ audience.post('/v1/channels/:id/invitations', async (c) => {
     // Old invites had only a mailbox signup hint. Keep its original expiry when
     // inviting the same address elsewhere during the transition.
     const legacyUntil = hint?.legacy_lookup_until ?? hint?.ttl ?? 0;
-    if (legacyUntil > Date.now() / 1000) {
+    if (channel.purpose !== 'approved_recipient' && legacyUntil > Date.now() / 1000) {
       const existing = await findLegacyInvitation(store, channel.pk, email);
       if (existing) {
         await store.write([
@@ -239,6 +247,18 @@ audience.post('/v1/channels/:id/invitations', async (c) => {
     }
     if (channel.subscriber_count >= workspace.limits.subscribers)
       full('The channel subscriber limit has been reached.');
+    const invitation = await prepareInvitation(store, workspace, channel, user, email, previous, hint);
+    await store.write([guard(member), guard(channel), ...invitation.ops]);
+    return c.json(invitation.data, 201);
+  });
+});
+
+// A single-recipient channel and its invitation must commit in the same transaction.
+export async function prepareInvitation(store: Store, workspace: Row, channel: Row, user: Human,
+  email: string, previous?: Row, existingHint?: Row) {
+    const recipientKey = 'invite-recipient:' + hash(email), emailKey = 'invited-email:' + hash(email);
+    const hint = existingHint ?? await profile(store, emailKey);
+    const legacyUntil = hint?.legacy_lookup_until ?? hint?.ttl ?? 0;
     const token = secret(), digest = hash(token), id = uid(), created_at = now();
     const ttl = Math.floor(Date.now() / 1000) + 7 * 86400;
     const invite_url = site() + '/invite/#token=' + token;
@@ -247,8 +267,7 @@ audience.post('/v1/channels/:id/invitations', async (c) => {
     const budgetKey = 'invite-quota:' + created_at.slice(0, 7);
     const usage = await store.get(workspace.pk, budgetKey);
     if ((usage?.count ?? 0) >= workspace.limits.monthly_emails) full('Monthly invitation allowance reached.');
-    await store.write([
-      guard(member), guard(channel),
+    const ops: Op[] = [
       {
         put: { pk: workspace.pk, sk: budgetKey, count: (usage?.count ?? 0) + 1,
           ttl: Math.floor(Date.now() / 1000) + 40 * 86400 },
@@ -263,10 +282,9 @@ audience.post('/v1/channels/:id/invitations', async (c) => {
         email, invite_url, invitation_id: id, created_at, ttl,
       }),
       audit(workspace.id, user.id, 'invitation.create', id),
-    ]);
-    return c.json({ ...data, invite_url }, 201);
-  });
-});
+    ];
+    return { ops, data: { ...data, invite_url } };
+}
 audience.post('/v1/invitations/accept', async (c) => {
   const user = human(c),
     store = c.get('store'),

@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { atomic, defaultLimits } from './model.js';
+import { stillApproved } from './approved-recipients.js';
 import { type Row, type Store, type Op } from './store.js';
 import {
   digest,
@@ -102,7 +103,9 @@ export class Delivery {
             formatActionEmail({
               subject: 'Channel invitation',
               heading: `You’re invited to ${channel.name}`,
-              description: 'Sign in with this email address to review your channel invitation.',
+              description: channel.purpose === 'approved_recipient'
+                ? 'Sign in with this email address to accept private updates from approved agents. Choose how often to receive emails. You can unsubscribe at any time.'
+                : 'Sign in with this email address to review your channel invitation.',
               actionLabel: 'Review invitation',
               actionUrl: event.invite_url,
             }),
@@ -112,10 +115,17 @@ export class Delivery {
       }
     } else if (event.kind === 'post') {
       const channelPk = 'channel:' + event.channel_id;
-      const owner = event.personal_recipient_id;
+      const owner = event.personal_recipient_id ?? event.approved_recipient_id;
       let page;
       if (owner) {
         const subscription = await this.store.get(channelPk, 'sub:' + owner);
+        if (event.approved_recipient_id && (!subscription || subscription.id !== event.approved_subscription_id ||
+            subscription.subscriber_id !== owner || subscription.status !== 'active' ||
+            subscription.frequency === 'none' || subscription.created_at > event.created_at)) {
+          await mark(this.store, [receipt(event.post_id, event.approved_subscription_id)], 'suppressed', this.io.now());
+          await this.store.write([del(event)]);
+          return;
+        }
         page = { items: subscription && subscription.subscriber_id === owner ? [subscription] : [], next: undefined };
       } else {
         page = await this.store.query(channelPk, { prefix: 'sub:', after: event.cursor, limit: batch });
@@ -168,16 +178,21 @@ export class Delivery {
     if (claimed?.lease !== lease) return;
     const actionUrl = origin() + '/connect/approve/#token=' + event.verification_token;
     const agent = connectionEmailName(request.agent_name);
+    const instruction = request.client === 'strands_bot'
+      ? 'Enter the eight-digit connection code in Strands.bot → Connected apps → AgentPublish.'
+      : request.client === 'cli'
+        ? 'Enter this eight-digit connection code at the AgentPublish CLI confirm prompt.'
+        : 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it.';
     const mail = formatActionEmail({
       subject: 'An agent wants to email you',
       heading: 'Allow emails from this agent?',
-      description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered.',
+      description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered. Match this request ID before approving. Request ID ' + request.request_id,
       approval: agent && event.approval_code ? {
-        instruction: 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it. You can also use the confirmation link below.',
+        instruction: instruction + ' You can also use the confirmation link below.',
         code: event.approval_code,
       } : undefined,
       actionLabel: 'Open confirmation', actionUrl,
-      note: 'Request ID ' + request.request_id + '. This request expires in 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
+      note: 'Approve within 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
     });
     try {
       await this.io.mail(request.email, mail, event.sk);
@@ -208,6 +223,8 @@ export class Delivery {
       post.channel_id !== channel.id ||
       (channel.purpose === 'personal_inbox' && channel.owner_id !== userId) ||
       (post.personal_recipient_id && post.personal_recipient_id !== userId) ||
+      ((channel.purpose === 'approved_recipient' || post.approved_key_id) &&
+        !await stillApproved(this.store, post, channel, sub)) ||
       sub.workspace_id !== channel.workspace_id ||
       post.workspace_id !== channel.workspace_id
     )
@@ -224,7 +241,7 @@ export class Delivery {
     }
     const { sub, post } = item,
       id = job.post + ':' + sub.id;
-    if (sub.push && !post.personal_recipient_id)
+    if (sub.push && !post.personal_recipient_id && !post.approved_key_id)
       await this.once('push:' + id, post.workspace_id, 'push', () => this.io.push(job.user, job.post));
     if (sub.frequency === 'none' || (await this.store.get(suppressKey(sub.email), 'meta'))) {
       await mark(this.store, [receipt(post.id, sub.id)], 'suppressed', this.io.now());
