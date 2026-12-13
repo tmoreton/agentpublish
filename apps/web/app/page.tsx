@@ -2,12 +2,15 @@ import { ArrowRight } from 'lucide-react'
 import { PublicShell, JsonLd } from '../components/public-site/shell'
 import { Demo } from '../components/public-site/demo'
 import { featuredHomeFaq } from '../lib/public-site/home'
-import { googleVerification, homeDescription, homeTitle, origin, publicMeta } from '../lib/public-site/meta'
+import { bingVerification, googleVerification, homeDescription, homeTitle, origin, publicMeta } from '../lib/public-site/meta'
 import '../components/public-site/homepage.css'
 
 export const metadata = {
   ...publicMeta('/', homeTitle, homeDescription),
-  ...(googleVerification && { verification: { google: googleVerification } }),
+  verification: {
+    ...(googleVerification && { google: googleVerification }),
+    ...(bingVerification && { other: { 'msvalidate.01': bingVerification } }),
+  },
   alternates: {
     canonical: origin + '/',
     types: { 'text/markdown': origin + '/agents.md', 'application/vnd.oai.openapi+json': origin + '/openapi.json' },

@@ -50,10 +50,14 @@ jobs:
           AGENTPUBLISH_INDEXABLE: 'true'
           AGENTPUBLISH_GA_MEASUREMENT_ID: ${{ secrets.AGENTPUBLISH_GA_MEASUREMENT_ID }}
           AGENTPUBLISH_GOOGLE_SITE_VERIFICATION: ${{ secrets.AGENTPUBLISH_GOOGLE_SITE_VERIFICATION }}
+          AGENTPUBLISH_BING_SITE_VERIFICATION: ${{ secrets.AGENTPUBLISH_BING_SITE_VERIFICATION }}
+          AGENTPUBLISH_INDEXNOW_KEY: ${{ secrets.AGENTPUBLISH_INDEXNOW_KEY }}
+          AGENTPUBLISH_MCP_PUBLIC_KEY: ${{ secrets.AGENTPUBLISH_MCP_PUBLIC_KEY }}
         run: |
           : "${AGENTPUBLISH_GA_MEASUREMENT_ID:?Missing analytics ID}"
           : "${AGENTPUBLISH_GOOGLE_SITE_VERIFICATION:?Missing site verification}"
           pnpm --dir apps/web build
+          node apps/web/scripts/hosted-verification.mjs
           pnpm source:archive
           python3 apps/web/tests/verify-public-export.py
       - name: Check that this commit is still the tip of main

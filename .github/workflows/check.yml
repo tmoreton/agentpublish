@@ -31,6 +31,7 @@ jobs:
           AGENTPUBLISH_INDEXABLE: 'true'
           AGENTPUBLISH_GA_MEASUREMENT_ID: G-TEST123456
           AGENTPUBLISH_GOOGLE_SITE_VERIFICATION: test-verification_0123
+          AGENTPUBLISH_BING_SITE_VERIFICATION: '0123456789abcdef0123456789abcdef'
         run: pnpm build && python3 apps/web/tests/verify-public-export.py
       - run: pnpm run synth --quiet && node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-dev.template.json
       - name: Verify matching sign-up and passwordless sign-in emails

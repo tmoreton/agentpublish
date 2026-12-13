@@ -18,6 +18,9 @@ export const indexable = process.env.AGENTPUBLISH_INDEXABLE === 'true'
 const publicBuild = indexable && origin.startsWith('https://') && process.env.NODE_ENV === 'production'
 export const measurementId = publicBuild ? process.env.AGENTPUBLISH_GA_MEASUREMENT_ID?.trim() : undefined
 export const googleVerification = publicBuild ? process.env.AGENTPUBLISH_GOOGLE_SITE_VERIFICATION?.trim() : undefined
+export const bingVerification = publicBuild ? process.env.AGENTPUBLISH_BING_SITE_VERIFICATION?.trim() : undefined
+if (bingVerification && !/^[0-9a-f]{32}$/i.test(bingVerification))
+  throw new Error('AGENTPUBLISH_BING_SITE_VERIFICATION must be a 32-character hexadecimal token.')
 if (measurementId && !/^G-[A-Z0-9]+$/.test(measurementId))
   throw new Error('AGENTPUBLISH_GA_MEASUREMENT_ID must be a GA4 web measurement ID (G-…).')
 if (googleVerification && !/^[A-Za-z0-9_-]+$/.test(googleVerification))

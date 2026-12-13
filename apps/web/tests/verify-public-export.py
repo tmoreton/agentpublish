@@ -13,6 +13,7 @@ ROOT = Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else Path(__file__).res
 ORIGIN = os.environ.get("NEXT_PUBLIC_AGENTPUBLISH_ORIGIN", "https://agentpublish.ai").rstrip("/")
 MEASUREMENT_ID = os.environ.get("AGENTPUBLISH_GA_MEASUREMENT_ID", "").strip()
 VERIFICATION = os.environ.get("AGENTPUBLISH_GOOGLE_SITE_VERIFICATION", "").strip()
+BING = os.environ.get("AGENTPUBLISH_BING_SITE_VERIFICATION", "").strip()
 NS = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 
 
@@ -83,6 +84,9 @@ def validate():
             m.get("content") for m in doc.match("meta", "name", "google-site-verification")
         ] != [VERIFICATION]:
             errors.append(f"{url} missing or incorrect Search Console verification")
+        expected_bing = [BING] if BING and url == ORIGIN + "/" else []
+        if [m.get("content") for m in doc.match("meta", "name", "msvalidate.01")] != expected_bing:
+            errors.append(f"{url} missing or unexpected Bing verification")
         if any("googletagmanager.com" in s.get("src", "") for s in doc.match("script")):
             errors.append(f"{url} loads Google Analytics before consent")
         if [tag.get("href") for tag in doc.match("link", "rel", "canonical")] != [url]:

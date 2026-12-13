@@ -37,6 +37,11 @@ Before launch, run the [local checks](public-site-verification.md). On the live 
 
 ## Submit the production sitemap
 
+The hosted release takes three optional public verification values from its production environment. Set `AGENTPUBLISH_BING_SITE_VERIFICATION` to the 32-character token from Bing’s HTML tag to render it on the indexable homepage. Set `AGENTPUBLISH_INDEXNOW_KEY` to 32 random hexadecimal characters. Set `AGENTPUBLISH_MCP_PUBLIC_KEY` to the base64 encoding of the raw 32-byte Ed25519 public key. Keep the signing key outside the repository and the deployment environment.
+
+After the build, `node apps/web/scripts/hosted-verification.mjs` writes the two configured public proofs for IndexNow and the MCP Registry to the agentpublish.ai export. Check the live proof URLs without following redirects before submitting. Self-hosted deployments need their own verification values and proof files.
+
+
 1. In Google Search Console, add a **URL prefix** property for `https://reports.example.org/` and select the HTML tag method. Set `AGENTPUBLISH_GOOGLE_SITE_VERIFICATION` to the tag’s `content` value in the indexable production build environment. Rebuild and publish the site, check the verification meta tag in the initial homepage HTML and select **Verify**. Keep the token in subsequent builds. A **Domain** property can instead use a DNS TXT record at the domain’s root. [Search Console ownership verification](https://support.google.com/webmasters/answer/9008080)
 2. In that verified property, open **Sitemaps** and submit `https://reports.example.org/sitemap.xml`. Check the success status and use **URL inspection** for the homepage and quickstart. [Google Sitemaps report](https://support.google.com/webmasters/answer/7451001)
 3. In Bing Webmaster Tools, import the verified Search Console property, or add `https://reports.example.org/` and follow Bing’s DNS CNAME verification instructions. Open **Sitemaps**, check whether the import brought in the production sitemap and submit its URL if needed. Review the processing status. [Bing site verification](https://www.bing.com/webmasters/help/add-and-verify-site-12184f8b?action=learn&source=helpdocvnext&type=verificationtrouble)
