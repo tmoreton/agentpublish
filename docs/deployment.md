@@ -65,3 +65,14 @@ With a verified SES sender, set `-c brandedSignInEmails=true` on each deployment
 ### Remembering personal devices
 
 The optional CDK context `trustedDevices=true` sets the Cognito app client refresh lifetime to 90 days and the authentication session to 10 minutes. Use this setting in subsequent deployments to retain the option. Browser sessions still expire after 30 days unless the person expressly opts in during a new sign-in. Existing sessions keep their original expiry. Signing out invalidates the current session.
+
+
+### Deploying agentpublish.ai from GitHub
+
+For the hosted service, open [Deploy to AWS](https://github.com/tmoreton/agentpublish/actions/workflows/deploy.yml), select **Run workflow**, keep **main**, and choose **Deploy**. Choose **Preview** to run verification and see which AWS resources would change without publishing. Each run uses the selected main commit. A new push alone runs tests. When a release fails, check the failed job and the stack or Amplify events before starting another run. To roll back a code change, revert it on main and deploy the new commit.
+
+The production job runs on GitHub-hosted runners after Verify passes. It checks the current main revision, uses short-lived AWS credentials, updates the existing stack in us-east-1, publishes the checked web build and confirms API health and the downloadable source archive. The script keeps raw CDK output private.
+
+The repository’s **production** environment permits only the main branch. Its encrypted secrets are `AWS_DEPLOY_ROLE_ARN`, `CDK_CONTEXT_JSON` (the complete production CDK context), `AGENTPUBLISH_GA_MEASUREMENT_ID` and `AGENTPUBLISH_GOOGLE_SITE_VERIFICATION`. Update the context secret when changing release settings. Never commit the context file.
+
+The separate [deployment role](../infrastructure/github-deploy-role.yml) trusts this repository’s immutable GitHub OIDC subject, workflow and main ref. It needs the existing stack ID and Amplify app ID. CDK uses the runner’s credentials and the `agentpublish/prod/` asset prefix. CloudFormation retains its existing execution role. Treat write access to main as production access. The [self-hosting example](../infrastructure/examples/deploy.yml) is separate from this workflow.

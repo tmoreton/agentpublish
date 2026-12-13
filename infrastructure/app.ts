@@ -6,6 +6,7 @@ import {
   App,
   Stack,
   CfnOutput,
+  CliCredentialsStackSynthesizer,
   Duration,
   RemovalPolicy,
   Tags,
@@ -39,6 +40,11 @@ if (!['dev', 'prod'].includes(stage)) throw new Error('stage must be dev or prod
 const prod = stage === 'prod';
 const stack = new Stack(app, `AgentPublish-${stage}`, {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: context('region') || process.env.CDK_DEFAULT_REGION },
+  // The production workflow has its own narrowly scoped credentials. Do
+  // not assume the account-wide CDK bootstrap roles from GitHub.
+  synthesizer: prod && context('githubDeploy') === 'true'
+    ? new CliCredentialsStackSynthesizer({ bucketPrefix: 'agentpublish/prod/' })
+    : undefined,
   terminationProtection: prod,
 });
 Tags.of(stack).add('Application', 'AgentPublish');

@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: GitHub Actions access to the existing AgentPublish production release
+Parameters:
+  StackId:
+    Type: String
+    AllowedPattern: 'arn:aws:cloudformation:us-east-1:[0-9]{12}:stack/AgentPublish-prod/[a-f0-9-]+'
+  AppId:
+    Type: String
+    AllowedPattern: '[a-z0-9]+'
+Resources:
+  GitHubDeploy:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AgentPublish-GitHub-prod
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:tmoreton@5090418/agentpublish@1491689831:environment:production
+                token.actions.githubusercontent.com:ref: refs/heads/main
+                token.actions.githubusercontent.com:workflow: Deploy to AWS
+      Policies:
+        - PolicyName: PublishAgentPublish
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: UpdateExistingStack
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:UpdateStack
+                Resource: !Ref StackId
+              - Sid: InspectAssetBucket
+                Effect: Allow
+                Action: [s3:GetBucketLocation, s3:GetEncryptionConfiguration]
+                Resource: !Sub arn:aws:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-${AWS::Region}
+              - Sid: CheckAssetKeys
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:aws:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-${AWS::Region}
+                Condition:
+                  StringLike:
+                    s3:prefix: agentpublish/prod/*
+              - Sid: PublishAssets
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:AbortMultipartUpload]
+                Resource: !Sub arn:aws:s3:::cdk-hnb659fds-assets-${AWS::AccountId}-${AWS::Region}/agentpublish/prod/*
+              - Sid: PublishSite
+                Effect: Allow
+                Action: [amplify:CreateDeployment, amplify:StartDeployment]
+                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/${AppId}/branches/prod
+              - Sid: VerifySite
+                Effect: Allow
+                Action: amplify:GetJob
+                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/${AppId}/branches/prod/jobs/*
+Outputs:
+  RoleArn:
+    Value: !GetAtt GitHubDeploy.Arn

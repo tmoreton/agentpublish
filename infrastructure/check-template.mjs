@@ -38,6 +38,10 @@ if (pool.EmailConfiguration?.EmailSendingAccount === 'DEVELOPER') {
   assert.equal(pool.EmailAuthenticationMessage, verification.EmailMessage);
 }
 const functions = props('AWS::Lambda::Function');
+if (process.argv.includes('--github-deploy')) {
+  assert.ok(!template.Parameters?.BootstrapVersion);
+  for (const fn of functions) assert.match(fn.Code.S3Key, /^agentpublish\/prod\/[a-f0-9]+\.zip$/);
+}
 const replies = process.argv.includes('--email-replies');
 const appFunctions = functions.filter((f) => f.Environment?.Variables.TABLE_NAME);
 assert.equal(functions.length, replies ? 5 : 2);
