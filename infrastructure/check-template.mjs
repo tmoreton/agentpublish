@@ -40,6 +40,18 @@ if (pool.EmailConfiguration?.EmailSendingAccount === 'DEVELOPER') {
 const functions = props('AWS::Lambda::Function');
 if (process.argv.includes('--github-deploy')) {
   assert.ok(!template.Parameters?.BootstrapVersion);
+  const budget = template.Resources.MonthlyBudget;
+  assert.equal(budget?.Type, 'AWS::Budgets::Budget');
+  const { Budget, NotificationsWithSubscribers } = budget.Properties;
+  assert.equal(Budget.BudgetName, 'AgentPublish-prod-monthly');
+  assert.equal(Budget.TimeUnit, 'MONTHLY');
+  assert.ok(Budget.BudgetLimit.Amount > 0);
+  assert.deepEqual(Budget.CostFilters.TagKeyValue, ['user:CostCenter$AgentPublish-prod']);
+  assert.equal(NotificationsWithSubscribers[0].Notification.Threshold, 80);
+  assert.ok(NotificationsWithSubscribers[0].Subscribers[0].Address);
+  for (const r of [table, bucket, ...functions]) {
+    assert.ok(r.Tags.some(t => t.Key === 'CostCenter' && t.Value === 'AgentPublish-prod'));
+  }
   for (const fn of functions) assert.match(fn.Code.S3Key, /^agentpublish\/prod\/[a-f0-9]+\.zip$/);
 }
 const replies = process.argv.includes('--email-replies');

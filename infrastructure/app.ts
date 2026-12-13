@@ -15,6 +15,7 @@ import {
   aws_amplify as amplify,
   aws_apigatewayv2 as gateway,
   aws_apigatewayv2_integrations as integrations,
+  aws_budgets as budgets,
   aws_cloudwatch as cw,
   aws_cloudwatch_actions as actions,
   aws_cognito as cognito,
@@ -38,11 +39,12 @@ const context = (key: string, fallback = '') => String(app.node.tryGetContext(ke
 const stage = context('stage', 'dev');
 if (!['dev', 'prod'].includes(stage)) throw new Error('stage must be dev or prod');
 const prod = stage === 'prod';
+const githubDeploy = prod && context('githubDeploy') === 'true';
 const stack = new Stack(app, `AgentPublish-${stage}`, {
   env: { account: process.env.CDK_DEFAULT_ACCOUNT, region: context('region') || process.env.CDK_DEFAULT_REGION },
   // The production workflow has its own narrowly scoped credentials. Do
   // not assume the account-wide CDK bootstrap roles from GitHub.
-  synthesizer: prod && context('githubDeploy') === 'true'
+  synthesizer: githubDeploy
     ? new CliCredentialsStackSynthesizer({ bucketPrefix: 'agentpublish/prod/' })
     : undefined,
   terminationProtection: prod,
@@ -397,7 +399,30 @@ if (alertEmail) ops.addSubscription(new subscriptions.EmailSubscription(alertEma
 
 // Operators can extend their own stack using a checkout-local module.
 const customization = new URL('./.local/customize-stack.mjs', import.meta.url);
-if (existsSync(customization)) {
+if (githubDeploy) {
+  // A hosted build must produce the same budget with or without local extensions.
+  const costCenter = stack.stackName;
+  const amount = Number(context('budgetUsd'));
+  if (!alertEmail || !Number.isFinite(amount) || amount <= 0)
+    throw new Error('GitHub deployments require an alertEmail and a positive budgetUsd.');
+  Tags.of(stack).add('CostCenter', costCenter);
+  new budgets.CfnBudget(stack, 'MonthlyBudget', {
+    budget: {
+      budgetName: `${costCenter}-monthly`,
+      budgetType: 'COST',
+      timeUnit: 'MONTHLY',
+      budgetLimit: { amount, unit: 'USD' },
+      costFilters: { TagKeyValue: [`user:CostCenter$${costCenter}`] },
+    },
+    notificationsWithSubscribers: [{
+      notification: {
+        comparisonOperator: 'GREATER_THAN', threshold: 80,
+        thresholdType: 'PERCENTAGE', notificationType: 'ACTUAL',
+      },
+      subscribers: [{ subscriptionType: 'EMAIL', address: alertEmail }],
+    }],
+  });
+} else if (existsSync(customization)) {
   const { default: customizeStack } = await import(customization.href);
   await customizeStack(stack);
 }
