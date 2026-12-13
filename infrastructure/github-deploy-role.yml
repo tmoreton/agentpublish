@@ -57,7 +57,9 @@ Resources:
               - Sid: PublishSite
                 Effect: Allow
                 Action: [amplify:CreateDeployment, amplify:StartDeployment]
-                Resource: !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/${AppId}/branches/prod
+                Resource:
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/${AppId}/branches/prod
+                  - !Sub arn:aws:amplify:${AWS::Region}:${AWS::AccountId}:apps/${AppId}/branches/prod/*
               - Sid: VerifySite
                 Effect: Allow
                 Action: amplify:GetJob
