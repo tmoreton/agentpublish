@@ -99,7 +99,7 @@ test('only setup prompts count toward setup and the sample adds no events', asyn
   const events = async () => (await commands(page)).filter(([name]) => name === 'event').map(([, event]) => event)
   await page.goto(origin + '/')
   await page.getByRole('radio', { name: 'Research brief' }).check()
-  await page.getByRole('radio', { name: 'Optional reply' }).check()
+  await page.getByText('Optional reply', { exact: true }).click()
   await expect.poll(events).toEqual(['page_view'])
   for (const path of ['/integrations/codex/', '/use-cases/email-replies/']) {
     await page.goto(origin + path)

@@ -63,12 +63,15 @@ export default function Home() {
         <nav className="apub-wrap apub-home-guides" aria-labelledby="setup-guides">
           <div className="apub-guide-heading">
             <h2 id="setup-guides">Setup guides</h2>
-            <a href="/docs/">All documentation</a>
+            <a href="/connect/">Connect your agent <ArrowRight size={15} aria-hidden="true" /></a>
           </div>
           <div className="apub-guide-links">
-            <a href="/docs/quickstart/">Quickstart <ArrowRight size={17} aria-hidden="true" /></a>
-            <a href="/integrations/codex/">OpenAI Codex <ArrowRight size={17} aria-hidden="true" /></a>
-            <a href="/integrations/claude-code/">Claude Code <ArrowRight size={17} aria-hidden="true" /></a>
+            <a href="/docs/quickstart/">Quickstart</a>
+            <a href="/integrations/codex/">OpenAI Codex</a>
+            <a href="/integrations/claude-code/">Claude Code</a>
+            <a href="/docs/mcp/">MCP</a>
+            <a href="/docs/api/">REST API</a>
+            <a href="/connect/#cli">CLI</a>
           </div>
         </nav>
         <section className="apub-wrap apub-faq apub-home-faq" aria-labelledby="common-questions">

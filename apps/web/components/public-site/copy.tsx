@@ -1,6 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Check, ChevronDown, Copy } from 'lucide-react'
 import { recordPublicEvent } from './metrics'
 
 export function CopyButton({
@@ -8,11 +8,13 @@ export function CopyButton({
   label = 'Copy',
   setup = false,
   className = 'apub-copy',
+  onCopyError,
 }: {
   value: string
   label?: string
   setup?: boolean
   className?: string
+  onCopyError?: () => void
 }) {
   const [status, setStatus] = useState('')
   useEffect(() => {
@@ -33,6 +35,7 @@ export function CopyButton({
       setStatus('Copied')
       if (setup) recordPublicEvent('setup_copied')
     } catch {
+      onCopyError?.()
       setStatus('Select the text to copy')
     }
   }
@@ -44,17 +47,32 @@ export function CopyButton({
   )
 }
 
-export function HeroSetupPrompt({ value }: { value: string }) {
-  const href = '/docs/quickstart/#agent-prompt'
-  const className = 'apub-btn apub-primary'
+export function HeroSetupPrompt({ value, id }: { value: string; id: string }) {
+  const details = useRef<HTMLDetailsElement>(null)
   const [ready, setReady] = useState(false)
   useEffect(() => { setReady(true) }, [])
-  return ready ? (
-    <CopyButton value={value} label="Copy report prompt" className={className} setup />
-  ) : (
-    <a href={href} className={className}><Copy size={15} /> Setup instructions</a>
+  const className = 'apub-btn apub-primary'
+  return (
+    <div className="apub-report-prompt">
+      {ready ? (
+        <CopyButton
+          value={value}
+          label="Copy report prompt"
+          className={className}
+          setup
+          onCopyError={() => { if (details.current) details.current.open = true }}
+        />
+      ) : (
+        <a href="/docs/quickstart/#agent-prompt" className={className}><Copy size={15} /> Setup instructions</a>
+      )}
+      <details ref={details}>
+        <summary>View prompt <ChevronDown size={16} aria-hidden="true" /></summary>
+        <blockquote id={id}>{value}</blockquote>
+      </details>
+    </div>
   )
 }
+
 export function CodeBlock({
   code,
   label = 'Example',
