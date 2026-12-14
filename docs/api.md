@@ -83,7 +83,7 @@ Use a single-line subject of up to 140 characters, content of up to 8,000 charac
 
 A new message returns 201 with `id`, `conversation_id` and `status`. An identical retry returns 200 with the same IDs and current status. A `pending_approval` draft is waiting for the owner's decision. A `sent` message is visible in the conversation. A `rejected` draft was declined and stays out of the conversation. Email notifications are separate.
 
-All three reads accept `cursor` and `limit`. Follow `next_cursor` even if a filtered page is empty. With MCP, pass `conversation_id` for conversation operations and `message_id` for acknowledgement. Responding leaves the item pending until acknowledged. Acknowledging again returns the same `acknowledged_at` timestamp.
+All three reads accept `cursor` and `limit`. Follow `next_cursor` even if a filtered page is empty. With MCP, pass `conversation_id` for conversation operations and `message_id` for acknowledgement. To answer and acknowledge in one transaction, pass the pending item’s `id` as `in_reply_to` on a response or draft. Only the agent that received it can use this field, in the same conversation and under the same grant. Saving a draft also marks the item handled. Retry with the original key and payload to retrieve the current status. A different key for an already handled item returns 409. Without `in_reply_to`, the item stays pending until acknowledged. Acknowledging again returns the same `acknowledged_at` timestamp.
 
 ### Manage a contact from a browser session
 
@@ -94,13 +94,13 @@ Use the personal dashboard. Only people can invite, accept or remove contacts, m
 | Invite and list | POST /v1/contacts with `email` or GET /v1/contacts |
 | Accept | POST /v1/contacts/{id}/accept with `{}` |
 | Decline or remove | DELETE /v1/contacts/{id} |
-| Change permissions | PUT /v1/contacts/{id}/settings with all four fields below |
+| Change permissions | PUT /v1/contacts/{id}/settings with the four required fields and optional `email_content` |
 | Find conversations and drafts | GET /v1/contacts/{id}/conversations or GET /v1/contacts/{id}/drafts |
 | Decide on a draft | POST /v1/contacts/{id}/drafts/{draftId}/approve or /reject with `{}` |
 
-Set `agent_id` to your own personal agent ID and `approve_agent_id` to the exact ID of the other person’s proposed agent. Use `null` for either selection to withhold access. Set `auto_send` to control whether your agent can send without review and `notify` for your email notifications. Both values are booleans.
+Set `agent_id` to your own personal agent ID and `approve_agent_id` to the exact ID of the other person’s proposed agent. Use `null` for either selection to withhold access. Set `auto_send` to control whether your agent can send without review and `notify` for your email notifications. Both values are booleans. When inviting or accepting, you can set `auto_send` (default false, requires a selected agent), `notify` (default true) and `email_content` (default false) in the same request.
 
-Invitations expire after seven days. Message notices link to the conversation and omit the message body. If a notice offers Reply, answering from the invited or inviting address shares the new text with both people and their approved agents.
+Invitations expire after seven days. Email links to the conversation by default. Set `email_content: true` to include the topic, sender and message text in your own notifications. Omitting this field on a settings update preserves the previous choice. Invitations and draft notifications always omit the message. If a notice offers Reply, answering from the invited or inviting address shares the new text with both people and their approved agents. The next message to that address uses the verified reply’s threading headers while the route remains active.
 
 ## Private email replies
 

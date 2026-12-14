@@ -43,8 +43,9 @@ async function setup(t, respond) {
       job.child.stdin.end(stdin);
       return job;
     },
-    watch(program, send = false) {
+    watch(program, send = false, conversationId) {
       return promisify(execFile)('python3', [watcher, '--once', '--credential-file', file,
+        ...(conversationId ? ['--conversation-id', conversationId] : []),
         ...(send ? ['--send-answer'] : []), '--', process.execPath, '-e', program], { env, cwd: folder });
     },
   };
@@ -132,4 +133,84 @@ test('listener acknowledges only after a confirmed opt-in send', async t => {
   });
   await watch('console.log(JSON.stringify({answer:"OK"}))', true);
   assert.deepEqual(requests.map(r => r[1]), ['/api/v1/email/inbox', replyPath, replyPath + '/reply', ackPath]);
+});
+
+const conversationPath = '/api/v1/conversations/' + thread;
+const message = {
+  id: reply, contact_id: '4f8ff697-3601-4cad-a7d8-e4f45d1549dd', conversation_id: thread,
+  author: 'human', content: 'private text; $(echo do-not-interpret)', subject: 'Project timeline',
+};
+const other = { ...message, conversation_id: '7289ddb9-995c-48ef-8b5d-98fb6ece0334', content: 'unrelated' };
+const original = { ...message, author: 'agent', id: '9292ef5b-200a-4a3c-9e03-ab931af1bb43', content: 'Friday' };
+
+test('contact listener only passes human messages from the selected conversation and acknowledges without sending by default', async t => {
+  const { watch, folder, requests } = await setup(t, path => {
+    if (path === '/api/v1/messages') return [200, { items: [other, original], next_cursor: 'more+items' }];
+    if (path === '/api/v1/messages?cursor=more%2Bitems') return [200, { items: [message] }];
+    if (path === '/api/v1/messages/' + reply + '/acknowledge') return [200, { id: reply }];
+    return [404, {}];
+  });
+  const result = await watch(`
+    const fs = require('node:fs');
+    if (process.env.AGENTPUBLISH_API_KEY || process.env.OTHER_SECRET) process.exit(1);
+    const input = fs.readFileSync(0, 'utf8');
+    fs.writeFileSync('event.json', input, { flag: 'wx' });
+    console.error(input);
+    console.log(JSON.stringify({ answer: 'Do not send' }));
+  `, false, thread);
+  assert.equal(result.stdout + result.stderr, '');
+  assert.deepEqual(JSON.parse(await readFile(join(folder, 'event.json'), 'utf8')), message);
+  assert.deepEqual(requests, [
+    ['GET', '/api/v1/messages', undefined],
+    ['GET', '/api/v1/messages?cursor=more%2Bitems', undefined],
+    ['POST', '/api/v1/messages/' + reply + '/acknowledge', {}],
+  ]);
+});
+
+test('contact answers include only the selected history, preserve review and acknowledge in the same request', async t => {
+  let status = 'pending_approval';
+  const { watch, requests } = await setup(t, path => {
+    if (path === '/api/v1/messages') return [200, { items: [other, original, message] }];
+    if (path === conversationPath) return [200, { items: [original], next_cursor: 'last' }];
+    if (path === conversationPath + '?cursor=last') return [200, { items: [message] }];
+    if (path === conversationPath + '/messages') return [201, { id: 'answer', conversation_id: thread, status }];
+    return [404, {}];
+  });
+  for (status of ['pending_approval', 'sent']) {
+    const result = await watch(`
+      const input = JSON.parse(require('node:fs').readFileSync(0, 'utf8'));
+      if (input.history.length !== 2 || input.history[1].id !== input.id) process.exit(1);
+      console.error(input);
+      console.log(JSON.stringify({ answer: input.history[0].content }));
+    `, true, thread);
+    assert.equal(result.stdout + result.stderr, '');
+    assert.deepEqual(requests.splice(0), [
+      ['GET', '/api/v1/messages', undefined],
+      ['GET', conversationPath, undefined],
+      ['GET', conversationPath + '?cursor=last', undefined],
+      ['POST', conversationPath + '/messages', {
+        content: 'Friday', in_reply_to: reply, idempotency_key: 'watch-message-' + reply,
+      }],
+    ]);
+  }
+});
+
+test('contact listener rejects mixed history before invoking the handler and leaves failed answers pending', async t => {
+  let mixed = true;
+  const { watch, folder, requests } = await setup(t, path => {
+    if (path === '/api/v1/messages') return [200, { items: [message] }];
+    if (path === conversationPath) return [200, { items: mixed ? [message, other] : [message] }];
+    return [503, { error: { message: 'private text' } }];
+  });
+  const program = "require('node:fs').writeFileSync('called', 'yes'); console.log(JSON.stringify({answer:'private text'}));";
+  const failed = error => error.code === 1 && !/private text|private-key/.test(error.stdout + error.stderr);
+  await assert.rejects(watch(program, true, thread), failed);
+  await assert.rejects(readFile(join(folder, 'called')), { code: 'ENOENT' });
+  mixed = false;
+  await assert.rejects(watch(program, true, thread), failed);
+  await assert.rejects(watch(program, true, thread), failed);
+  const posts = requests.filter(([method]) => method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0][1], conversationPath + '/messages');
+  assert.deepEqual(posts[0], posts[1]);
 });

@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
+import { Delivery } from '../src/delivery.js';
+import type { Mail } from '../src/delivery-format.js';
+import { mailRouting } from '../src/delivery-lambda.js';
+import { routeReply } from '../src/reply-lambda.js';
 import { createApp } from '../src/app.js';
 import { hasSignupInvitation } from '../src/auth.js';
 import { authenticateAgent, contactScope, create, hash, profile, uid, update } from '../src/model.js';
@@ -243,4 +247,97 @@ test('one-step nominations still require each person to approve the other agent 
   const second = await a.call('/contacts', invite, 'POST', 201);
   await b.call('/contacts/' + second.id + '/accept', {});
   await aa.call('/contacts', undefined, 'GET', 403);
+});
+
+test('a contact replies twice by email, with a single threaded agent answer and atomic acknowledgement', async t => {
+  const { store, a, b } = await fixture(t);
+  process.env.SES_REPLIES_CONFIG_SET = 'threaded';
+  const agent = await a.connect('Planning assistant');
+  await a.call('/contacts', { email: b.email, auto_send: true }, 'POST', 400);
+  const invite = await a.call('/contacts', {
+    email: b.email, agent_id: agent.id, auto_send: true, notify: false,
+  }, 'POST', 201);
+  assert.equal(invite.email_content, false);
+  const path = '/contacts/' + invite.id;
+  await b.call(path + '/accept', { auto_send: true }, 'POST', 400);
+  const approved = await b.call(path + '/accept', { approve_agent_id: agent.id, email_content: true });
+  assert.equal(approved.email_content, true);
+  assert.equal(approved.auto_send, false);
+  const settings = await b.call(path + '/settings', preferences(null, agent.id), 'PUT');
+  assert.equal(settings.email_content, true, 'a legacy settings client preserves the mailbox preference');
+  const mail: { to: string; body: Mail; id: string }[] = [];
+  const worker = new Delivery(store, {
+    now: Date.now, enqueue: async () => assert.fail(), push: async () => assert.fail(),
+    mail: async (to, body) => {
+      const id = uid();
+      mail.push({ to, body, id });
+      return { status: 'submitted', messageId: id };
+    },
+  });
+  const deliver = async (id: string) => {
+    const sk = 'contact:message:' + id;
+    const event = await store.get('outbox', sk);
+    assert.ok(event?.message_sk && event.email_content && !event.content);
+    await worker.run({ kind: 'outbox', id: sk });
+    await worker.run({ kind: 'outbox', id: sk });
+    return mail.at(-1)!;
+  };
+  const first = await agent.call('/conversations', newMessage(invite.id), 'POST', 201);
+  assert.equal(first.status, 'sent');
+  const opening = await deliver(first.id);
+  assert.equal(opening.to, b.email);
+  assert.match(opening.body.text, /Planning assistant on behalf of person-a@example.test/);
+  assert.match(opening.body.text, /Can we meet/);
+  const reference = (id: string) => '<' + id + '@email.amazonses.com>';
+  const reply = { from: b.email, text: 'Tuesday?', messageId: '<first@example.test>', conversationId: uid(),
+    references: ['<forged@other.example>', reference(opening.id)] };
+  const in_reply_to = await routeReply(store, reply);
+  assert.ok(in_reply_to);
+  assert.equal(await routeReply(store, reply), undefined);
+  const thread = '/conversations/' + first.conversation_id;
+  const other = await agent.call('/conversations', newMessage(invite.id), 'POST', 201);
+  const body = { in_reply_to, content: 'Yes, Tuesday works.', idempotency_key: uid() };
+  await agent.call('/conversations/' + other.conversation_id + '/messages', body, 'POST', 404);
+  await a.call(thread + '/messages', body, 'POST', 403);
+  assert.equal((await agent.call('/messages')).items[0].id, in_reply_to);
+  const answer = await agent.call(thread + '/messages', body, 'POST', 201);
+  assert.deepEqual(await agent.call(thread + '/messages', body), answer);
+  await agent.call(thread + '/messages', { ...body, idempotency_key: uid() }, 'POST', 409);
+  await agent.call(thread + '/messages', { ...body, in_reply_to: uid() }, 'POST', 409);
+  assert.deepEqual((await agent.call('/messages')).items, []);
+  const followup = await deliver(answer.id);
+  assert.equal(mail.length, 2);
+  assert.equal(followup.to, b.email);
+  assert.equal(followup.body.subject, 'Re: ' + opening.body.subject);
+  assert.match(followup.body.text, /Yes, Tuesday works/);
+  assert.deepEqual(mailRouting(followup.body).headers, [
+    { Name: 'In-Reply-To', Value: reply.messageId },
+    { Name: 'References', Value: reference(opening.id) + ' ' + reply.messageId },
+    { Name: 'X-SES-CONVERSATION-ID', Value: reply.conversationId },
+  ]);
+  const second = { ...reply, messageId: '<second@example.test>', text: 'At nine?', references: [reference(followup.id)] };
+  const unrelated = await deliver(other.id);
+  assert.deepEqual(unrelated.body.thread, {});
+  assert.equal(await routeReply(store, { ...second, references: [reference(unrelated.id)] }), undefined);
+  // A fresh delivery extends a long-running thread beyond the first message's lifetime.
+  const binding = await profile(store, 'thread-conversation:' + hash(reply.conversationId));
+  await store.write([update(binding!, { ttl: Math.floor(Date.now() / 1000) + 30 })]);
+  const pending = await routeReply(store, second);
+  assert.ok((await profile(store, binding!.pk))!.ttl > Date.now() / 1000 + 3600);
+  assert.equal(await routeReply(store, reply), undefined);
+  assert.ok(pending);
+  assert.equal(await routeReply(store, second), undefined);
+  const history = await b.call(thread);
+  assert.deepEqual(history.items.map((m: { content: string }) => m.content),
+    ['Can we meet?', reply.text, body.content, second.text]);
+  assert.doesNotMatch(JSON.stringify(history), /first@example|second@example|recipient_hash|mail:|agent_id|conversationId/);
+  const draft = { in_reply_to: pending, content: 'I will check.', idempotency_key: uid() };
+  const saved = await agent.call(thread + '/drafts', draft, 'POST', 201);
+  assert.equal(saved.status, 'pending_approval');
+  assert.deepEqual((await agent.call('/messages')).items, []);
+  assert.deepEqual(await b.call(thread), history);
+  await a.call(path + '/drafts/' + saved.id + '/approve', {});
+  const last = await deliver(saved.id);
+  assert.equal(last.body.thread?.inReplyTo, second.messageId);
+  assert.equal(last.body.subject, followup.body.subject);
 });

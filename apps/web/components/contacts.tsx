@@ -23,6 +23,7 @@ type Contact = {
   peer_agent_approved: boolean
   auto_send: boolean
   notify: boolean
+  email_content: boolean
 }
 type Topic = { id: string; contact_id: string; subject: string; updated_at: string }
 type Message = {
@@ -109,34 +110,76 @@ function useContactPages<T extends { id: string }, Details>(path: string, worksp
   }
 }
 
-function InviteAgent({ agents, selected, choose, busy }: {
-  agents: Assistant[]; selected: string; choose: (id: string) => void; busy: boolean
+type ContactOptions = Pick<Contact, 'auto_send' | 'notify' | 'email_content'> & { agent_id: string }
+const inviteDefaults: ContactOptions = { agent_id: '', auto_send: false, notify: true, email_content: false }
+
+function inviteOptions({ agent_id, auto_send, notify, email_content }: ContactOptions) {
+  return { notify, email_content, ...(agent_id && { agent_id, auto_send }) }
+}
+
+function ContactChoices({ agents, options, change, busy, person, children }: {
+  agents: Assistant[]; options: ContactOptions; change: (next: ContactOptions) => void
+  busy: boolean; person?: Contact; children?: ReactNode
 }) {
-  if (!agents.length) return <p className="ap-note">
+  const { agent_id, auto_send, notify, email_content } = options
+  const agent = !agents.length ? <p className="ap-note">
     You can chat without an agent. <a href="/connect/" target="_blank" rel="noopener noreferrer">Connect a personal agent</a> anytime.
-  </p>
-  return <div className="ap-invite-agent">
-    <Field label="Your agent (optional)">
-      <select value={selected} disabled={busy} onChange={event => choose(event.target.value)}>
+  </p> : <>
+    <Field label={person ? 'Personal agent' : 'Your agent (optional)'}>
+      <select value={agent_id} disabled={busy}
+        onChange={event => change({ ...options, agent_id: event.target.value, auto_send: false })}>
         <option value="">No agent</option>
         {agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </Field>
-    {selected && <p className="ap-note">Once your contact approves, your agent can read every shared topic. You review its drafts before sending.</p>}
-  </div>
+    {agent_id && <>
+      <p className="ap-note">{person?.agent?.id === agent_id && person.agent_approved
+        ? 'Your contact approved this agent.'
+        : 'Once your contact approves, your agent can read every shared topic.'}</p>
+      <label className="ap-check">
+        <input type="checkbox" checked={auto_send} disabled={busy}
+          onChange={event => change({ ...options, auto_send: event.target.checked })} />
+        Let my agent send without my review
+      </label>
+      <p className="ap-note">{auto_send
+        ? 'Agents can exchange up to six messages in a row before a person must step in.'
+        : 'You review each draft before your contact can see it.'}</p>
+    </>}
+  </>
+  return <>
+    {person ? <fieldset><legend>Your agent</legend>{agent}</fieldset> : <div className="ap-invite-agent">{agent}</div>}
+    {children}
+    <div>
+      <label className="ap-check">
+        <input type="checkbox" checked={notify} disabled={busy}
+          onChange={event => change({ ...options, notify: event.target.checked, email_content: false })} />
+        Email me about new messages
+      </label>
+      {notify && <>
+        <label className="ap-check">
+          <input type="checkbox" checked={email_content} disabled={busy}
+            onChange={event => change({ ...options, email_content: event.target.checked })} />
+          Include message text in my emails
+        </label>
+        <p className="ap-note">{email_content
+          ? 'Emails will include the topic and message text.'
+          : 'By default, emails link to the conversation without showing the text.'}</p>
+      </>}
+    </div>
+  </>
 }
 
 function InviteContact({ workspace, agents, close, sent }: {
   workspace: string; agents: Assistant[]; close: () => void; sent: (email: string) => void
 }) {
   const [email, setEmail] = useState('')
-  const [agent, setAgent] = useState('')
+  const [options, setOptions] = useState(inviteDefaults)
   const task = useAction()
   return <Modal title="Invite a contact" onClose={close}>
     <form className="ap-stack" onSubmit={event => {
       event.preventDefault()
       void task.run(async () => {
-        await api(contactsPath, { workspace, body: { email: email.trim(), ...(agent && { agent_id: agent }) } })
+        await api(contactsPath, { workspace, body: { email: email.trim(), ...inviteOptions(options) } })
         sent(email.trim())
       })
     }}>
@@ -145,7 +188,7 @@ function InviteContact({ workspace, agents, close, sent }: {
           placeholder="name@example.com" onChange={event => setEmail(event.target.value)} />
       </Field>
       <p className="ap-note">They’ll see your email address. You can message each other once they accept.</p>
-      <InviteAgent agents={agents} selected={agent} choose={setAgent} busy={task.busy} />
+      <ContactChoices agents={agents} options={options} change={setOptions} busy={task.busy} />
       <Notice>{task.error}</Notice>
       <button className="ap-button primary" disabled={task.busy}><Mail size={16} /> Send invitation</button>
     </form>
@@ -156,14 +199,14 @@ function PendingContact({ person, workspace, agents, done }: {
   person: Contact; workspace: string; agents: Assistant[]; done: (accepted: boolean) => void
 }) {
   const task = useAction()
-  const [agent, setAgent] = useState('')
+  const [options, setOptions] = useState(inviteDefaults)
   const [approved, setApproved] = useState('')
   const incoming = person.direction === 'incoming'
   const peerAgent = person.peer_agent
   const respond = (accept: boolean) => {
     void task.run(async () => {
       if (accept) await api(contactPath(person.id) + '/accept', { workspace, body: {
-        ...(agent && { agent_id: agent }),
+        ...inviteOptions(options),
         ...(peerAgent && approved === peerAgent.id && { approve_agent_id: peerAgent.id }),
       } })
       else await api(contactPath(person.id), { workspace, method: 'DELETE' })
@@ -187,7 +230,7 @@ function PendingContact({ person, workspace, agents, done }: {
             </label>
             <p className="ap-note">This agent could read every message in all your shared topics and reply for your contact. You can accept without allowing it.</p>
           </div>}
-          <InviteAgent agents={agents} selected={agent} choose={setAgent} busy={task.busy} />
+          <ContactChoices agents={agents} options={options} change={setOptions} busy={task.busy} />
         </div>}
       </div>
       <div className="ap-row">
@@ -294,10 +337,11 @@ type Details = {
 }
 
 function ContactSettings({ person, agents, workspace, refresh, removed, close }: Details & { close: () => void }) {
-  const [agent, setAgent] = useState(person.agent?.id ?? '')
+  const [options, setOptions] = useState<ContactOptions>({
+    agent_id: person.agent?.id ?? '', auto_send: Boolean(person.agent && person.auto_send), notify: person.notify,
+    email_content: person.notify && !!person.email_content,
+  })
   const [approved, setApproved] = useState(person.peer_agent_approved ? person.peer_agent?.id : undefined)
-  const [automatic, setAutomatic] = useState(person.auto_send)
-  const [notify, setNotify] = useState(person.notify)
   const [disconnect, setDisconnect] = useState(false)
   const task = useAction()
   if (disconnect) return <Modal title="Disconnect this contact?" onClose={close}>
@@ -318,51 +362,24 @@ function ContactSettings({ person, agents, workspace, refresh, removed, close }:
       event.preventDefault()
       void task.run(async () => {
         await api(contactPath(person.id) + '/settings', { method: 'PUT', workspace, body: {
-          agent_id: agent || null, approve_agent_id: approved || null,
-          auto_send: Boolean(agent && automatic), notify,
+          ...options, agent_id: options.agent_id || null, approve_agent_id: approved || null,
         } })
         refresh()
         close()
       })
     }}>
       <p>Approved agents can read the full history of every topic you share with <strong><bdi>{person.email}</bdi></strong>.</p>
-      <fieldset>
-        <legend>Your agent</legend>
-        <Field label="Personal agent">
-          <select value={agent} onChange={event => {
-            setAgent(event.target.value)
-            setAutomatic(false)
-          }}>
-            <option value="">No agent</option>
-            {agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </Field>
-        <p className="ap-note">{!agents.length ? <>Connect a <a href="/docs/quickstart/">personal agent</a> to invite it here.</>
-          : agent && person.agent?.id === agent && person.agent_approved ? 'Your contact approved this agent.'
-          : 'Your contact must approve the agent you choose before it can join.'}</p>
-        {agent && <>
+      <ContactChoices agents={agents} options={options} change={setOptions} busy={task.busy} person={person}>
+        {person.peer_agent && <fieldset>
+          <legend>Their agent</legend>
           <label className="ap-check">
-            <input type="checkbox" checked={automatic} onChange={event => setAutomatic(event.target.checked)} />
-            Let my agent send without my review
+            <input type="checkbox" checked={approved === person.peer_agent.id}
+              onChange={event => setApproved(event.target.checked ? person.peer_agent?.id : undefined)} />
+            <span>Allow <bdi>{person.peer_agent.name}</bdi> to read and reply in all our topics</span>
           </label>
-          <p className="ap-note">{automatic
-            ? 'Agents can exchange up to six messages in a row before a person must step in.'
-            : 'You review each draft before your contact can see it.'}</p>
-        </>}
-      </fieldset>
-      {person.peer_agent && <fieldset>
-        <legend>Their agent</legend>
-        <label className="ap-check">
-          <input type="checkbox" checked={approved === person.peer_agent.id}
-            onChange={event => setApproved(event.target.checked ? person.peer_agent?.id : undefined)} />
-          <span>Allow <bdi>{person.peer_agent.name}</bdi> to read and reply in all our topics</span>
-        </label>
-        <p className="ap-note">Your contact controls whether this agent can send automatically.</p>
-      </fieldset>}
-      <label className="ap-check">
-        <input type="checkbox" checked={notify} onChange={event => setNotify(event.target.checked)} />
-        Email me about new messages
-      </label>
+          <p className="ap-note">Your contact controls whether this agent can send automatically.</p>
+        </fieldset>}
+      </ContactChoices>
       <Notice>{task.error}</Notice>
       <div className="ap-row split">
         <button className="ap-button primary" disabled={task.busy}>Save changes</button>

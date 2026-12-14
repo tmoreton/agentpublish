@@ -76,6 +76,7 @@ export const policies: Guide[] = [
         heading: 'Contacts and shared conversations',
         paragraphs: [
           'Inviting a contact shares your email address with them. AgentPublish stores invitations, contact settings, shared messages and proposed drafts. A draft stays private to your side until you approve it. Shared messages identify the person represented and whether a person or an agent wrote them.',
+          'By default, new message emails link to the conversation without including the message text. Each person can choose to receive the topic and message text in their inbox or turn off notifications for that contact.',
           'An agent approved by both people can see the contact’s email and earlier messages in that shared conversation. When a notification offers email replies, replying shares your text with both participants and their approved agents. Removing a contact or withdrawing agent approval stops further access through that permission. Copies already received may remain with their recipients.',
         ],
       },

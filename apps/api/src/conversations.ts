@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
+import type { ContactReply } from './contact-mail.js';
 import type { Env } from './env.js';
 import type { Op, Row, Store } from './store.js';
 import {
@@ -13,12 +14,13 @@ import {
 import { suppressKey } from './delivery-receipts.js';
 
 export const conversations = new Hono<Env>();
-export const sharedMessageInput = z.strictObject({
+const messageInput = z.strictObject({
   content: z.string().trim().min(1).max(8000),
   idempotency_key: z.string().trim().min(1).max(200),
   request_approval: z.boolean().optional(),
 });
-export const startConversationInput = sharedMessageInput.extend({
+export const sharedMessageInput = messageInput.extend({ in_reply_to: z.uuid().optional() });
+export const startConversationInput = messageInput.extend({
   contact_id: z.uuid(), subject: z.string().trim().min(1).max(140).regex(/^[^\r\n]+$/),
 });
 type MessageInput = z.infer<typeof sharedMessageInput>;
@@ -76,7 +78,7 @@ function publish(rel: Relation, previous: Row | undefined, message: Row, reviewe
   const ops: Op[] = [
     update(r, { turns: isAgent && !reviewed ? (r.turns ?? 0) + 1 : 0 }),
     { put: next, if: previous?.rev ?? 'absent' },
-    create(pk, sk, { ...sharedMessage(message), ...(partner && { inbox_agent: partner.agent.id }) }),
+    create(pk, sk, { ...sharedMessage(message), ...(isAgent && { agent_id: message.agent_id }), ...(partner && { inbox_agent: partner.agent.id }) }),
     { put: { pk: r.pk, sk: topicKey(next), ...topic(next) } },
     ...r.people.map((person: {user_id: string}) => create('user:' + person.user_id,
       'shared:' + created_at + ':' + message.id, { contact_id, conversation_id: id, message_sk: sk })),
@@ -89,18 +91,19 @@ function publish(rel: Relation, previous: Row | undefined, message: Row, reviewe
   }
   if (peer.notify && !(isAgent && partner)) {
     ops.push(contactNotice(r, me, peer, 'message', {
-      conversation_id: id, message_id: message.id, ...(isAgent && { agent_id: message.agent_id }),
+      conversation_id: id, message_id: message.id, message_sk: sk, ...(isAgent && { agent_id: message.agent_id }),
     }));
   }
   return ops;
 }
 
-async function submit(rel: Relation, body: MessageInput, subject: string, previous?: Row, email = false) {
+async function submit(rel: Relation, body: MessageInput, subject: string, previous?: Row, email?: ContactReply) {
   const { r, p, me, authorized } = rel;
   const { actor, store } = p;
   const actorId = actor ? 'agent:' + actor.agent.id + ':' + me.grant_id : 'human:' + p.account.id;
-  const key = 'request:' + hash(JSON.stringify([actorId, email, body.idempotency_key]));
-  const fingerprint = hash(JSON.stringify([previous?.id, subject, body.content, !!body.request_approval]));
+  const key = 'request:' + hash(JSON.stringify([actorId, !!email, body.idempotency_key]));
+  const fingerprint = hash(JSON.stringify([previous?.id, subject, body.content, !!body.request_approval,
+    ...(body.in_reply_to ? [body.in_reply_to] : [])]));
   const old = await store.get(r.pk, key);
   if (old) {
     if (old.fingerprint !== fingerprint) fail(409, 'idempotency_conflict', 'Use a new key for different content.');
@@ -117,7 +120,20 @@ async function submit(rel: Relation, body: MessageInput, subject: string, previo
   const ops: Op[] = [
     ...checks(rel), ...await budget(p, created_at), create(r.pk, key, { fingerprint, result }),
   ];
-  if (email) ops.push({ check: { pk: suppressKey(me.email), sk: 'meta' }, if: 'absent' });
+  if (email) ops.push(
+    { check: { pk: suppressKey(me.email), sk: 'meta' }, if: 'absent' },
+    // The conversation revision serializes replies. Only a new, accepted
+    // message can advance its author's private email thread.
+    { put: { pk: conversationPk(conversation_id), sk: 'mail:' + me.user_id, contact_id: r.id,
+      recipient_hash: hash(me.email), thread: email.thread, ttl: email.ttl } },
+  );
+  if (body.in_reply_to) {
+    if (!actor) denied();
+    const ref = await store.get(actor.agent.pk, receiptKey(body.in_reply_to));
+    if (!ref || ref.grant_id !== me.grant_id || ref.contact_id !== r.id || ref.conversation_id !== conversation_id) missing();
+    if (ref.acknowledged_at) fail(409, 'message_handled', 'This message was already handled.');
+    ops.push(...acknowledge(ref, created_at));
+  }
   if (draft) {
     const review = draftIndex(p) + created_at + ':' + id;
     ops.push(guard(r), create(r.pk, review, { id }),
@@ -229,6 +245,9 @@ conversations.get('/v1/messages', async c => {
   }));
   return c.json(page(items.filter(Boolean), refs.next));
 });
+function acknowledge(ref: Row, acknowledged_at: string): Op[] {
+  return [update(ref, { acknowledged_at }), { del: { pk: ref.pk, sk: ref.inbox } }];
+}
 conversations.post('/v1/messages/:id/acknowledge', async c => {
   await input(c, z.strictObject({}), true);
   const id = z.uuid().parse(c.req.param('id'));
@@ -241,16 +260,13 @@ conversations.post('/v1/messages/:id/acknowledge', async c => {
     if (rel.me.grant_id !== ref.grant_id) missing();
     const acknowledged_at = ref.acknowledged_at ?? now();
     if (!ref.acknowledged_at) await p.store.write([
-      ...checks(rel), guard(rel.r), update(ref, { acknowledged_at }), { del: { pk: ref.pk, sk: ref.inbox } },
+      ...checks(rel), guard(rel.r), ...acknowledge(ref, acknowledged_at),
     ]);
     return c.json({ id, acknowledged_at });
   });
 });
 
-export async function receiveContactReply(store: Store, data: {
-  contact_id: string; conversation_id: string; recipient_id: string; from: string;
-  content: string; idempotency_key: string;
-}) {
+export async function receiveContactReply(store: Store, data: ContactReply) {
   const parsed = sharedMessageInput.safeParse({ content: data.content, idempotency_key: data.idempotency_key });
   if (!parsed.success) return;
   try {
@@ -260,7 +276,7 @@ export async function receiveContactReply(store: Store, data: {
       if (!rel.me.notify || await profile(store, suppressKey(data.from))) return;
       const previous = await required(store, conversationPk(data.conversation_id));
       if (previous.contact_id !== rel.r.id) return;
-      const { result, replay } = await submit(rel, parsed.data, previous.subject, previous, true);
+      const { result, replay } = await submit(rel, parsed.data, previous.subject, previous, data);
       return replay ? undefined : result.id as string;
     });
   } catch (e) {

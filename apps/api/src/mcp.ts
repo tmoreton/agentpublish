@@ -223,11 +223,11 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
       inputSchema: z.strictObject({ conversation_id, ...page }),
     }, ({ conversation_id, ...q }) => call('GET', conversation(conversation_id), undefined, q));
     server.registerTool('respond_to_message', {
-      description: 'Answer in the existing conversation. Reuse the same key and content on retry. Check status for sent, pending_approval or rejected.',
+      description: 'Answer in the existing conversation. Pass the pending message ID as in_reply_to to mark it handled in the same step. Retry with the same key and content. Check status for sent, pending_approval or rejected.',
       inputSchema: sharedMessageInput.extend({ conversation_id }),
     }, ({ conversation_id, ...args }) => call('POST', conversation(conversation_id) + '/messages', args));
     server.registerTool('request_approval', {
-      description: 'Save a proposed answer for your owner to review before sharing it, even when automatic sending is enabled.',
+      description: 'Save a proposed answer for your owner to review before sharing it, even when automatic sending is enabled. Pass in_reply_to to mark that inbox item handled.',
       inputSchema: sharedMessageInput.omit({ request_approval: true }).extend({ conversation_id }),
     }, ({ conversation_id, ...args }) => call('POST', conversation(conversation_id) + '/drafts', args));
     server.registerTool('acknowledge_message', {

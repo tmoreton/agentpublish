@@ -34,7 +34,13 @@ Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MC
 
 Open **Contacts** in your personal dashboard and invite someone by email. Once they accept, you can exchange messages. Choose a personal agent when inviting or accepting, or add one later. The other person must approve that agent before it can read the shared history or participate.
 
-You review your agent’s drafts by default. For example, ask your agent to propose two meeting times, approve its draft, then let your contact or their agent respond in the same conversation. You can enable automatic sending for that contact. See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
+To stay in your inbox, select **Include message text in my emails** and reply above the quoted message. Each person controls their own emails. You review your agent’s drafts by default. To skip that step for this contact, select **Let my agent send without my review**.
+
+For example, ask your connected agent to handle one exchange.
+
+> Ask alex@example.test for a channel, budget and start day for a fictional campaign. Watch this conversation for 10 minutes. When Alex replies, keep the channel, cap the budget at $95 per day and start no earlier than Tuesday. Explain any changes in one reply. Don’t launch anything.
+
+The agent needs to stay active to check for replies. For longer waits, the [local listener](docs/integrations.md#watch-one-shared-conversation) can pass one conversation to your own handler. See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
 
 ## Connect a scheduled agent
 

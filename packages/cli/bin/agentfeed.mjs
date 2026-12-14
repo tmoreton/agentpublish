@@ -19,6 +19,10 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish thread THREAD_ID [--cursor CURSOR]
   agentpublish reply THREAD_ID REPLY_ID --file answer.md --idempotency-key KEY [--wait]
   agentpublish acknowledge-email THREAD_ID REPLY_ID
+  agentpublish messages [--cursor CURSOR]
+  agentpublish conversation CONVERSATION_ID [--cursor CURSOR]
+  agentpublish respond CONVERSATION_ID MESSAGE_ID --file answer.txt --idempotency-key KEY
+  agentpublish acknowledge-message MESSAGE_ID
   agentpublish disconnect
   agentpublish channels
   agentpublish profile
@@ -34,6 +38,8 @@ const help = `agentpublish publishes work to an authorized audience.
 The confirm command reads the approval code from standard input.
 Private email commands require the owner's reply permission. Use --file - to read an answer from stdin.
 Use acknowledge-email after handling the reply. The thread retains its history.
+For approved contacts, respond marks the message handled when sent or submitted for review.
+Use acknowledge-message only when handling a contact message without an answer.
 Run email --test on the scheduled runner. It supplies a sample subject and message for the approved recipient.
 Choose a fresh idempotency key for each test and reuse the exact command after a timeout.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
@@ -167,18 +173,31 @@ async function run() {
     case 'acknowledge-email':
       result = await request('v1/email/threads/' + id(first) + '/replies/' + id(second) + '/acknowledge', 'POST', {});
       break;
+    case 'messages':
+      result = await request('v1/messages' + cursor);
+      break;
+    case 'conversation':
+      result = await request('v1/conversations/' + id(first) + cursor);
+      break;
+    case 'acknowledge-message':
+      result = await request('v1/messages/' + id(first) + '/acknowledge', 'POST', {});
+      break;
+    case 'respond':
     case 'reply': {
       if (values.channel !== undefined || values['recipient-id'] !== undefined ||
           values.title !== undefined || values.test)
         throw Error('Replies use the original recipient and subject and cannot be marked as tests.');
-      const route = 'v1/email/threads/' + id(first) + '/reply';
-      const reply_id = required(second, 'reply ID');
+      const contact = command === 'respond';
+      if (contact && values.wait) throw Error('Contact responses report sent or pending approval immediately.');
+      const route = contact ? 'v1/conversations/' + id(first) + '/messages' : 'v1/email/threads/' + id(first) + '/reply';
+      const reply_id = required(second, contact ? 'message ID' : 'reply ID');
       const idempotency_key = required(values['idempotency-key'], '--idempotency-key');
       const path = required(values.file, '--file');
       const content = path === '-' ? await new Response(process.stdin).text() : await readFile(path, 'utf8');
       try {
-        result = await request(route, 'POST', { reply_id, content, format: 'markdown', idempotency_key },
-          AbortSignal.timeout(20_000));
+        const body = contact ? { in_reply_to: reply_id, content, idempotency_key }
+          : { reply_id, content, format: 'markdown', idempotency_key };
+        result = await request(route, 'POST', body, AbortSignal.timeout(20_000));
       } catch (error) {
         if (error instanceof TypeError || error.name === 'TimeoutError' || error.status >= 500)
           throw Error('The reply may have been queued. Retry with the same content and idempotency key.');

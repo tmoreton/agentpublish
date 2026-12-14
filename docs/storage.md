@@ -20,7 +20,7 @@ The AWS storage adapter uses one DynamoDB table with a string partition key `pk`
 | Work awaiting fan-out and due digests | `outbox`, `due:{shard}` | Event ID or due timestamp and bucket ID |
 | Shared contact, permissions, drafts and message retries | `contact:{contact_id}` | `meta`, `topic:`, `draft:`, `review:`, `request:` |
 | Contact discovery by person or approved agent | `contacts:{email_hash}` or `agent:{agent_id}` | `contact:{UTC timestamp}:{contact_id}` |
-| Shared conversation history | `conversation:{conversation_id}` | `meta`, `message:{sequence}` |
+| Shared conversation history and per-person email routing | `conversation:{conversation_id}` | `meta`, `message:{sequence}`, `mail:{user_id}` |
 | Pending contact messages and acknowledgements | `agent:{agent_id}` | `contact-inbox:`, `contact-receipt:` |
 | Account export references to shared messages | `user:{user_id}` | `shared:{UTC timestamp}:{message_id}` |
 
@@ -45,6 +45,8 @@ Workspace deletion disables access before removing attachment data, indexed cont
 An accepted contact ties two verified accounts to their personal workspaces. Agent access requires the owner’s selection and the other person’s approval of that exact agent. Every new grant has a fresh ID. Inbox entries and drafts refer to that grant. An agent can read earlier shared history while approved, but a replacement grant cannot expose old pending items. Changing which contacts an agent can access or enabling automatic sending requires fresh OAuth authorization.
 
 Submitting a draft stores the proposed message privately until review. Approving it publishes the message with the same ID and records the decision for retries. Each send atomically writes the ordered message, account references, conversation index and any pending inbox reference or email notification. Acknowledgement clears the pending reference and keeps the shared message. Removing a contact revokes access. Deleting either personal workspace also clears the shared history and drafts.
+
+An agent that passes `in_reply_to` acknowledges that inbox item in the same transaction as the response or draft. Email notifications carry a message reference. The delivery worker reads shared text only when the recipient opted in both at publication and at delivery. Verified inbound email advances the sender’s private mail route in the same transaction as the message. The route expires with its delivery binding. Routing headers stay out of the shared conversation and account exports.
 
 ## Email conversations
 

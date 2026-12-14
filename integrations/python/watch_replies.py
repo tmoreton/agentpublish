@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Poll the personal inbox and pass each new reply as JSON to a trusted local program."""
+"""Pass human replies from the personal inbox or one approved contact conversation to a trusted local program."""
 import argparse
 import json
 import os
@@ -19,7 +19,10 @@ def cli(args, *command, body=""):
     result = subprocess.run(argv, input=body.encode(), capture_output=True, timeout=30)
     if result.returncode:
         raise RuntimeError("AgentPublish command failed: " + command[0])
-    return json.loads(result.stdout)
+    data = json.loads(result.stdout)
+    if not isinstance(data, dict):
+        raise ValueError("Unexpected API response.")
+    return data
 
 
 def pages(args, *command):
@@ -33,13 +36,17 @@ def pages(args, *command):
 
 
 def handle(args, item):
-    thread, reply = str(UUID(item["thread_id"])), str(UUID(item["id"]))
-    if item["role"] != "user":
+    reply = str(UUID(item["id"]))
+    thread = str(args.conversation_id or UUID(item["thread_id"]))
+    if not args.conversation_id and item["role"] != "user":
         raise ValueError("Expected a human reply.")
     if args.send_answer:
-        # A previous run may have queued the answer and lost its response before acknowledging.
-        history = list(pages(args, "thread", thread))
-        if any(turn["role"] == "agent" and turn.get("reply_id") == reply for turn in history):
+        history = list(pages(args, "conversation" if args.conversation_id else "thread", thread))
+        if args.conversation_id:
+            if any(turn["conversation_id"] != thread or turn["contact_id"] != item["contact_id"] for turn in history):
+                raise ValueError("Unexpected conversation history.")
+        elif any(turn["role"] == "agent" and turn.get("reply_id") == reply for turn in history):
+            # A personal email answer may have been queued before a lost response.
             return
         item = {**item, "history": history}
 
@@ -56,6 +63,13 @@ def handle(args, item):
         if (not isinstance(output, dict) or set(output) != {"answer"} or
                 not isinstance(output["answer"], str) or not output["answer"].strip()):
             raise ValueError("Expected one JSON answer.")
+        if args.conversation_id:
+            result = cli(args, "respond", thread, reply, "--file", "-",
+                         "--idempotency-key", "watch-message-" + reply, body=output["answer"])
+            if (result.get("conversation_id") != thread or not result.get("id") or
+                    result.get("status") not in ("pending_approval", "sent")):
+                raise ValueError("Unconfirmed response.")
+            return
         sent = cli(args, "reply", thread, reply, "--file", "-",
                    "--idempotency-key", "watch-reply-" + reply, body=output["answer"])
         if sent.get("thread_id") != thread or sent.get("status") != "queued" or not sent.get("message_id"):
@@ -67,10 +81,17 @@ ERRORS = (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.Sub
 
 def poll(args):
     failed = False
-    for item in pages(args, "inbox"):
+    for item in pages(args, "messages" if args.conversation_id else "inbox"):
         try:
+            if args.conversation_id and (item["conversation_id"] != str(args.conversation_id) or
+                                         item["author"] != "human"):
+                continue
             handle(args, item)
-            cli(args, "acknowledge-email", item["thread_id"], item["id"])
+            if not args.conversation_id:
+                cli(args, "acknowledge-email", item["thread_id"], item["id"])
+            elif not args.send_answer:
+                # Contact replies acknowledge atomically, including drafts awaiting review.
+                cli(args, "acknowledge-message", item["id"])
         except ERRORS:
             # Do not print untrusted message content, command output or credentials.
             print("Processing or acknowledgement failed. Pending replies will be retried.", file=sys.stderr)
@@ -81,11 +102,12 @@ def poll(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credential-file", help="private CLI connection file")
+    parser.add_argument("--conversation-id", type=UUID, help="watch human messages in this one approved contact conversation")
     parser.add_argument("--once", action="store_true", help="poll all current pages once, then exit")
     parser.add_argument("--interval", type=int, default=30, help="seconds between polls (default 30, minimum 5)")
     parser.add_argument("--timeout", type=int, default=300, help="seconds allowed per local invocation")
     parser.add_argument("--send-answer", action="store_true",
-                        help='send the handler\'s {"answer": "Markdown"} output back in the same thread')
+                        help='submit the handler\'s {"answer": "text"} in the same thread, respecting owner review')
     parser.add_argument("command", nargs=argparse.REMAINDER, help="-- PROGRAM [ARG ...]")
     args = parser.parse_args()
     if args.command[:1] == ["--"]:

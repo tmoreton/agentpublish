@@ -1,8 +1,8 @@
 import { contactPk, contactUser, relation, type Relation } from './contacts.js';
 import { origin, type Mail } from './delivery-format.js';
 import { suppressKey } from './delivery-receipts.js';
-import { formatActionEmail } from './email-frame.js';
-import type { IncomingReply } from './email-threads.js';
+import { emailFrame, emailLink, escapeEmailHtml, formatActionEmail, mailSubject } from './email-frame.js';
+import { replySubject, type IncomingReply, type ThreadHeaders } from './email-threads.js';
 import {
   atomic, create, DomainError, emailRepliesAvailable, guard, hash, profile, update,
 } from './model.js';
@@ -16,7 +16,7 @@ function recipient(contact: Row, email: string, userId: string) {
 }
 
 // Resolve the destination from the current contact before spending any quota.
-// No invitation capability, message body or approval details travel by email.
+// Invitations and draft notices never include capabilities or private content.
 export async function contactMail(store: Store, event: Row, time: number): Promise<Mail | undefined> {
   if (!(event.ttl > time / 1000)) return;
   const [contact, blocked] = await Promise.all([
@@ -69,37 +69,65 @@ export async function contactMail(store: Store, event: Row, time: number): Promi
   if (event.notice !== 'message' || source.user_id === target.user_id || (event.agent_id && access.partner)) return;
   url.searchParams.set('conversation', event.conversation_id);
   const replies = emailRepliesAvailable();
+  const pk = 'conversation:' + event.conversation_id;
+  const route = replies ? await store.get(pk, 'mail:' + target.user_id) : undefined;
+  const thread = route && route.contact_id === contact.id && route.recipient_hash === hash(target.email) &&
+    route.ttl * 1000 > time ? route.thread as ThreadHeaders : undefined;
+  const note = replies
+    ? 'Reply to this email to share your text with both participants and the agents connected to this conversation.'
+    : undefined;
+  const subject = (value: string) => thread ? replySubject(value) : mailSubject(value);
+  const routing = replies ? { thread: thread ?? {} } : {};
+  // Both the queued preference and the current one must allow full text.
+  // Resolve only the immutable message selected by the publication transaction.
+  if (event.email_content && target.email_content && event.message_sk?.startsWith('message:')) {
+    const [topic, message] = await Promise.all([profile(store, pk), store.get(pk, event.message_sk)]);
+    if (!topic || !message || topic.contact_id !== contact.id || topic.id !== event.conversation_id ||
+        message.id !== event.message_id || message.conversation_id !== topic.id ||
+        message.contact_id !== contact.id || message.email !== source.email ||
+        message.agent_id !== event.agent_id || message.author !== (event.agent_id ? 'agent' : 'human')) return;
+    const by = event.agent_id ? message.agent_name + ' on behalf of ' + source.email : source.email;
+    const body = '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' + escapeEmailHtml(message.content) + '</div>';
+    const link = emailLink('Open conversation', url.href);
+    return {
+      subject: subject('[AgentPublish] ' + topic.subject),
+      text: [by, message.content, note, 'Open conversation: ' + url.href].filter(Boolean).join('\n\n'),
+      html: emailFrame(topic.subject, by, body, (note ? '<p>' + escapeEmailHtml(note) + '</p>' : '') + link),
+      ...routing,
+    };
+  }
   return {
     ...formatActionEmail({
-      subject: 'New AgentPublish conversation message',
+      subject: subject('New AgentPublish conversation message'),
       heading: 'You have a new message',
       description: 'Sign in to read the message in your shared conversation.',
-      actionLabel: 'Open conversation', actionUrl: url.href,
-      note: replies
-        ? 'Reply to this email to share your text with both participants and the agents connected to this conversation.'
-        : undefined,
+      actionLabel: 'Open conversation', actionUrl: url.href, note,
     }),
-    ...(replies && { thread: {} }),
+    ...routing,
   };
 }
 
 // Use the same provider-ID and SES conversation namespaces as personal mail.
 // A single provider message must never be routed to both kinds of inbox.
-export async function recordContactSend(store: Store, event: Row, providerId: string, time: number) {
+export async function recordContactSend(store: Store, event: Row, providerId: string, time: number, thread?: ThreadHeaders) {
   await store.write([create('thread-mail:' + hash(providerId), 'meta', {
     kind: 'contact', contact_id: event.contact_id, conversation_id: event.conversation_id,
     recipient_id: event.recipient_id, recipient_hash: hash(event.email),
+    ...(thread?.conversationId && { parent: 'thread-conversation:' + hash(thread.conversationId) }),
     ttl: Math.floor(time / 1000) + 60 * 86400,
   })]);
 }
 
 export type ContactReply = {
   contact_id: string; conversation_id: string; recipient_id: string;
-  from: string; content: string; idempotency_key: string;
+  from: string; content: string; idempotency_key: string; thread: Required<ThreadHeaders>; ttl: number;
 };
 
-// SES supplies the trusted conversation header. For its first turn, match a
-// delivery to the authenticated sender, then bind that single delivery to SES.
+// A thread is private to one participant, even when both use email for the
+// same shared conversation. Keep the binding alive as they answer new mail.
+function routeIdentity(sent: Row) {
+  return hash(JSON.stringify([sent.contact_id, sent.conversation_id, sent.recipient_id, sent.recipient_hash]));
+}
 export async function contactReplyTarget(
   store: Store, reply: IncomingReply,
 ): Promise<'personal' | ContactReply | undefined> {
@@ -107,15 +135,28 @@ export async function contactReplyTarget(
   const conversation = 'thread-conversation:' + hash(reply.conversationId);
   return atomic(async () => {
     const bound = await profile(store, conversation);
-    let sent: Row | undefined;
+    let sent: Row | undefined, reference: string | undefined;
     for (const ref of reply.references.slice(-12).reverse()) {
       const match = /^<([a-z0-9-]+)@(?:[a-z0-9-]+\.)*amazonses\.com>$/i.exec(ref);
       if (match) sent = await profile(store, 'thread-mail:' + hash(match[1]));
-      if (sent) break;
+      if (sent) { reference = ref; break; }
     }
     if (sent?.kind !== 'contact' && bound?.kind !== 'contact') return 'personal';
-    if (bound && (bound.kind !== 'contact' || (sent && bound.delivery !== sent.pk))) return;
-    if (!sent && bound) sent = await profile(store, bound.delivery);
+    if (bound && bound.kind !== 'contact') return;
+    if (bound && !sent) {
+      if (bound.ttl * 1000 <= Date.now()) return;
+      sent = await profile(store, bound.delivery);
+      reference = bound.reference;
+    }
+    // A later delivery is valid only if we sent it on this exact email
+    // thread to the same participant in the same shared conversation.
+    if (bound && sent && bound.delivery !== sent.pk) {
+      if (sent.parent !== conversation && sent.bound !== conversation) return;
+      // Bindings created before threaded responses only have a delivery ID.
+      const root = bound.identity ? undefined : await profile(store, bound.delivery);
+      const identity = bound.identity ?? (root?.kind === 'contact' && routeIdentity(root));
+      if (identity !== routeIdentity(sent)) return;
+    }
     if (!sent || sent.kind !== 'contact' || sent.ttl * 1000 <= Date.now() ||
         (sent.bound && sent.bound !== conversation) || sent.recipient_hash !== hash(reply.from)) return;
     const [contact, blocked, binding] = await Promise.all([
@@ -124,12 +165,18 @@ export async function contactReplyTarget(
     ]);
     if (blocked || !binding || binding.user_id !== sent.recipient_id ||
         !contact || !recipient(contact, reply.from, sent.recipient_id)) return;
-    if (!bound) await store.write([
-      guard(contact), guard(binding), update(sent, { bound: conversation }),
-      create(conversation, 'meta', { kind: 'contact', delivery: sent.pk, ttl: sent.ttl }),
-    ]);
+    if (!sent.bound || !bound) {
+      const mapping = { kind: 'contact', delivery: sent.pk, reference, ttl: sent.ttl, identity: routeIdentity(sent) };
+      const op = !bound ? create(conversation, 'meta', mapping)
+        : sent.ttl > bound.ttl ? update(bound, mapping) : guard(bound);
+      await store.write([guard(contact), guard(binding), update(sent, { bound: conversation }), op]);
+    }
+    const references = [reference, reply.messageId].filter(Boolean).join(' ');
     return {
       contact_id: sent.contact_id, conversation_id: sent.conversation_id, recipient_id: sent.recipient_id,
+      thread: { conversationId: reply.conversationId, inReplyTo: reply.messageId,
+        references: references.length <= 986 ? references : reply.messageId },
+      ttl: sent.ttl,
       from: reply.from, content: reply.text, idempotency_key: 'contact-email-' + hash(reply.messageId),
     };
   });

@@ -172,6 +172,7 @@ test('agent instructions pair contact tools with public REST operations', async 
   }
   assert.equal(spec.paths['/v1/contacts'].post, undefined, 'only people can invite contacts')
   assert.ok(instructions.includes('contacts:communicate'))
+  assert.ok(instructions.includes('in_reply_to'))
   assert.ok(instructions.includes('pending_approval'))
 })
 

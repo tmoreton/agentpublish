@@ -97,7 +97,7 @@ export class Delivery {
       if (mail) await this.once('contact:' + id, event.workspace_id, 'email', async () => {
         const sent = await this.io.mail(event.email, mail, id);
         if (mail.thread && sent?.messageId)
-          await recordContactSend(this.store, event, sent.messageId, this.io.now());
+          await recordContactSend(this.store, event, sent.messageId, this.io.now(), mail.thread);
       }, event.agent_id ? [event.agent_id] : []);
     } else if (event.kind === 'invitation') {
       const channel = await this.store.get('channel:' + event.channel_id, 'meta');

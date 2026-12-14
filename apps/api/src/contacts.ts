@@ -16,7 +16,7 @@ const pair = (a: string, b: string) => 'contact-pair:' + hash(JSON.stringify([a,
 const indexKey = (r: Row) => 'contact:' + r.created_at + ':' + r.id;
 const current = (r: Row) => r.status === 'active' || (r.status === 'pending' && r.ttl * 1000 > Date.now());
 type Person = {
-  email: string; user_id?: string; workspace_id?: string; notify: boolean;
+  email: string; user_id?: string; workspace_id?: string; notify: boolean; email_content?: boolean;
   agent_id?: string | null; approve_agent_id?: string | null; auto_send?: boolean; grant_id?: string | null;
 };
 export type Connection = { agent: Row; key: Row; credential: Row };
@@ -109,7 +109,7 @@ function present({ p, r, index, me, peer, own, theirs, authorized, partner }: Re
     ...common, direction: index === 0 ? 'outgoing' : 'incoming', status: r.status,
     created_at: r.created_at, ...(r.status === 'pending' && { expires_at: r.expires_at }),
     agent: agentSummary(own), peer_agent: agentSummary(theirs), agent_approved: !!authorized,
-    peer_agent_approved: !!partner, notify: me.notify,
+    peer_agent_approved: !!partner, notify: me.notify, email_content: !!me.email_content,
   };
 }
 
@@ -141,20 +141,29 @@ contacts.get('/v1/contacts', async c => {
 });
 
 export function contactNotice(r: Row, from: Person, to: Person, notice: 'invitation' | 'message' | 'draft',
-  fields?: { message_id: string; conversation_id: string; agent_id?: string }): Op {
+  fields?: { message_id: string; conversation_id: string; agent_id?: string; message_sk?: string }): Op {
   const key = 'contact:' + notice + ':' + (fields?.message_id ?? r.id);
   return create('outbox', key, {
     kind: 'contact', notice, contact_id: r.id, workspace_id: from.workspace_id,
+    ...(notice === 'message' && to.email_content && { email_content: true }),
     email: to.email, sender_email: from.email, ...fields, ...(to.user_id && { recipient_id: to.user_id }),
     created_at: now(), ttl: r.ttl ?? Math.floor(Date.now() / 1000) + 7 * 86400,
   });
 }
 
+const contactPreferences = {
+  notify: z.boolean().default(true), email_content: z.boolean().default(false), auto_send: z.boolean().default(false),
+};
+function checkAutomaticSending(agent: string | null | undefined, enabled: boolean) {
+  if (!agent && enabled) fail(400, 'select_agent', 'Select an agent to enable automatic sending.');
+}
+
 contacts.post('/v1/contacts', async c => {
   const user = human(c), store = c.get('store');
-  const { email, agent_id } = await input(c, z.strictObject({
-    email: emailField, agent_id: z.uuid().nullish(),
+  const { email, agent_id, ...preferences } = await input(c, z.strictObject({
+    email: emailField, agent_id: z.uuid().nullish(), ...contactPreferences,
   }));
+  checkAutomaticSending(agent_id, preferences.auto_send);
   if (email === user.email.toLowerCase()) fail(400, 'self_invite', 'Invite another person.');
   await rateLimit(store, 'contact-invite:' + user.id, 20, 3600);
   return atomic(async () => {
@@ -170,7 +179,7 @@ contacts.post('/v1/contacts', async c => {
       fail(409, 'existing_contact', 'A contact or invitation already exists for this address.');
     if ((usage?.count ?? 0) >= p.workspace.limits.monthly_emails) full('Monthly invitation allowance reached.');
     const people: Person[] = [
-      { email: p.account.email, user_id: user.id, workspace_id: p.workspace.id, notify: true, agent_id: agent_id ?? null },
+      { email: p.account.email, user_id: user.id, workspace_id: p.workspace.id, ...preferences, agent_id: agent_id ?? null },
       { email, notify: true },
     ];
     const contact: Row = { pk: contactPk(id), sk: 'meta', id, created_at, status: 'pending',
@@ -193,9 +202,10 @@ contacts.post('/v1/contacts', async c => {
 
 contacts.post('/v1/contacts/:id/accept', async c => {
   human(c);
-  const { agent_id, approve_agent_id } = await input(c, z.strictObject({
-    agent_id: z.uuid().nullish(), approve_agent_id: z.uuid().nullish(),
+  const { agent_id, approve_agent_id, ...preferences } = await input(c, z.strictObject({
+    agent_id: z.uuid().nullish(), approve_agent_id: z.uuid().nullish(), ...contactPreferences,
   }), true);
+  checkAutomaticSending(agent_id, preferences.auto_send);
   return atomic(async () => {
     const p = await contactPrincipal(c), store = p.store;
     const r = await required(store, contactPk(z.uuid().parse(c.req.param('id'))));
@@ -208,7 +218,7 @@ contacts.post('/v1/contacts/:id/accept', async c => {
       fail(409, 'agent_changed', 'The requested agent is unavailable. Refresh the invitation.');
     const { ttl, expires_at, ...rest } = r;
     const accepted = { ...rest, status: 'active', accepted_at: now(), people: [
-      { ...peer }, { ...me, user_id: p.account.id, workspace_id: p.workspace.id,
+      { ...peer }, { ...me, ...preferences, user_id: p.account.id, workspace_id: p.workspace.id,
         agent_id: agent_id ?? null, approve_agent_id: approve_agent_id ?? null },
     ] };
     const consent = await grants(store, r, accepted);
@@ -276,9 +286,9 @@ contacts.put('/v1/contacts/:id/settings', async c => {
   human(c);
   const settings = await input(c, z.strictObject({
     agent_id: z.uuid().nullable(), approve_agent_id: z.uuid().nullable(),
-    auto_send: z.boolean(), notify: z.boolean(),
+    auto_send: z.boolean(), notify: z.boolean(), email_content: z.boolean().optional(),
   }));
-  if (!settings.agent_id && settings.auto_send) fail(400, 'select_agent', 'Select an agent to enable automatic sending.');
+  checkAutomaticSending(settings.agent_id, settings.auto_send);
   return atomic(async () => {
     const p = await contactPrincipal(c);
     const { r, index, me, other, theirs } = await active(p, c.req.param('id'));

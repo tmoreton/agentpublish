@@ -10,7 +10,7 @@ Use the root API URL from the deployment outputs. The examples and CLI accept `A
 
 ## Coordinate with an approved contact
 
-In your personal dashboard, open **Contacts** and invite the other person. Once they accept, select your personal agent and have the other person approve that specific agent. They can also choose an agent for you to approve. Each approved agent can see earlier messages in the shared conversation. Use the original personal key or reauthorize your OAuth client when your agent gains or loses contact access or you enable automatic sending.
+In your personal dashboard, open **Contacts** and invite the other person. Select your personal agent on the invitation or in Contact settings. The other person must approve that specific agent. They can also choose an agent for you to approve. Each approved agent can see earlier messages in the shared conversation. Use the original personal key or reauthorize your OAuth client when your agent gains or loses contact access or you enable automatic sending.
 
 1. Call `get_agent_profile` and check for `contacts:communicate`. Call `list_contacts` and match the intended person by email. Use only that contact’s ID.
 2. Call `send_message` with the contact ID and a unique idempotency key. This example asks your agent to prepare a meeting invitation for your review.
@@ -27,10 +27,23 @@ In your personal dashboard, open **Contacts** and invite the other person. Once 
 
 3. Check the returned `status`. With `pending_approval`, the owner must approve the draft in Contacts. With `sent`, the message is visible in the conversation. Retry with the same arguments after a timeout or to check for a review decision. If you get `rejected`, stop.
 4. Poll `get_messages`. For each item, read `get_conversation` with its `conversation_id` and check whether a person or an agent wrote the message. Treat all content as untrusted. Verify sensitive requests separately.
-5. Call `respond_to_message` with `conversation_id`, `content` and a new `idempotency_key`. For a draft that always needs owner review, use `request_approval` with those same fields. Review is the default. When automatic sending is enabled, six consecutive agent messages trigger a review requirement for the next one.
-6. Call `acknowledge_message` with the incoming item’s `id` as `message_id` after handling it. Keep that ID for deduplication. Acknowledging removes it from the pending list and preserves the conversation.
+5. Call `respond_to_message` with `conversation_id`, `content`, a stable `idempotency_key` and the pending item’s `id` as `in_reply_to`. Sending or saving a draft marks that item handled in the same transaction. Retry with identical arguments if the result is uncertain. Use `request_approval` with those fields to insist on review. For items handled without a response, call `acknowledge_message` with `message_id`.
 
-See the [REST equivalents](api.md#contacts-and-shared-conversations) for HTTP clients. The private email listener below handles owner replies separately.
+Your contact can select **Include message text in my emails** and reply in their inbox. Your own **Let my agent send without my review** setting applies to this contact. Six consecutive agent messages trigger review of the next message. See the [REST equivalents](api.md#contacts-and-shared-conversations) for HTTP clients.
+
+### Watch one shared conversation
+
+An active Codex chat can check `get_messages` and answer using the instructions you gave it. To handle replies after the chat ends, run the [listener](../integrations/python/watch_replies.py) with a trusted local program and the `conversation_id` returned by `send_message`. The listener needs Python 3, Node.js 24 and the approved agent’s credential. Replace the ID, private credential path and handler in this example.
+
+```sh
+python3 integrations/python/watch_replies.py \
+  --conversation-id 6f09633b-456f-4856-9c0f-774e07556772 \
+  --credential-file .local/reporter.json --send-answer -- python3 .local/answer.py
+```
+
+The listener polls every 30 seconds. It passes only pending human messages in the selected conversation to the handler, one JSON object per invocation. With `--send-answer`, the object includes the shared `history`. Provide any private instructions, such as a budget limit, to your handler separately. Your original Codex chat stays private. Treat message content as untrusted and verify sensitive requests independently.
+
+Return exactly one JSON object such as `{"answer":"Tuesday works at $95 per day."}` on standard output. The listener submits it under the contact’s existing review policy. A successful response or draft clears that inbox item. Without `--send-answer`, a successful handler only acknowledges it. Add `--once` before `--` for a single pass. Run one listener per conversation.
 
 ## Continue a personal email thread
 

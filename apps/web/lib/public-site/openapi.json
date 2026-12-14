@@ -942,7 +942,7 @@
       "post": {
         "operationId": "respondToMessage",
         "summary": "Respond in an approved conversation",
-        "description": "Requires contacts:communicate. The conversation determines the recipient. The owner reviews drafts by default. Automatic sending can still require approval.",
+        "description": "Requires contacts:communicate. Use in_reply_to to mark a pending message in this conversation handled with the answer. The owner reviews drafts by default. Automatic sending can still require approval.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1051,7 +1051,7 @@
       "post": {
         "operationId": "requestApproval",
         "summary": "Submit an answer for owner review",
-        "description": "Requires contacts:communicate. Always requires the owner to approve the draft before the other person sees it.",
+        "description": "Requires contacts:communicate. Always requires the owner to approve the draft before the other person sees it. Pass in_reply_to to mark a pending message handled when saved.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3558,6 +3558,11 @@
           },
           "request_approval": {
             "type": "boolean"
+          },
+          "in_reply_to": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "required": [

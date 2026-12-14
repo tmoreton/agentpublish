@@ -90,11 +90,16 @@ test('MCP contact tools respect mutual consent, draft review, retries and withdr
   assert.equal(draft.status, 'pending_approval');
   await owner(path + '/drafts/' + draft.id + '/reject', {});
   assert.deepEqual(await call('request_approval', args), { ...draft, status: 'rejected' });
-  const answer = { conversation_id, content: 'How about eleven?', idempotency_key: 'answer-1' };
+  const incoming = await peer('/conversations/' + conversation_id + '/messages', {
+    content: 'Any later?', idempotency_key: 'peer-2',
+  });
+  const answer = { conversation_id, content: 'How about eleven?', idempotency_key: 'answer-1', in_reply_to: incoming.id };
   const sent = await call('respond_to_message', answer);
   assert.equal(sent.status, 'sent');
+  assert.deepEqual(await call('respond_to_message', answer), sent);
+  assert.deepEqual((await call('get_messages')).items, []);
   assert.deepEqual((await peer('/conversations/' + conversation_id)).items.map((item: { content: string }) => item.content),
-    [message.content, 'Morning works.', answer.content]);
+    [message.content, 'Morning works.', 'Any later?', answer.content]);
   await peer(path + '/settings', { ...accept, approve_agent_id: null }, 'PUT');
   const denied = await client.callTool({ name: 'get_conversation', arguments: { conversation_id } });
   assert.equal(denied.isError, true);

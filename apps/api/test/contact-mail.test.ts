@@ -150,6 +150,9 @@ test('contact email routes bind sender, delivery and conversation without fallin
   const target = {
     contact_id, conversation_id, recipient_id: b.id, from: b.email, content: reply.text,
     idempotency_key: 'contact-email-' + hash(reply.messageId),
+    thread: { conversationId: reply.conversationId, inReplyTo: reply.messageId,
+      references: reply.references[0] + ' ' + reply.messageId },
+    ttl: (await profile(store, 'thread-mail:' + hash(messageId)))!.ttl,
   };
   const duplicates = await Promise.all([contactReplyTarget(store, reply), contactReplyTarget(store, reply)]);
   assert.deepEqual(duplicates, [target, target]);
@@ -220,4 +223,31 @@ test('a parsed SES reply appends once as the contact and notifies the other pers
   assert.equal(answer.to, a.email);
   for (const { mail } of [notice, answer])
     assert.doesNotMatch(mail.text + mail.html, /Coffee|Tomorrow|Private topic|Quoted notice/);
+});
+
+test('only the intended participant can opt in and queued mail respects later withdrawal', async t => {
+  const { store, b, a, people, contact_id, conversation_id, message_id, edit, deliver, messages } = await fixture(t);
+  const pk = 'conversation:' + conversation_id, message_sk = 'message:00000000000001';
+  await store.write([
+    create(pk, 'meta', { id: conversation_id, contact_id, subject: 'A <proposal>' }),
+    create(pk, message_sk, { id: message_id, contact_id, conversation_id, email: a.email,
+      author: 'human', content: 'Tuesday <img src=x> & Wednesday' }),
+  ]);
+  const fields = { message_sk, email_content: true };
+  await edit({ people: [{ ...people[0], email_content: true }, people[1]] });
+  await deliver('message', fields);
+  await edit({ people: [people[0], { ...people[1], email_content: true }] });
+  await deliver('message', { message_sk });
+  for (const { mail } of messages) assert.doesNotMatch(mail.subject + mail.text + mail.html, /proposal|Tuesday/);
+  await deliver('message', { ...fields, message_id: uid() });
+  await deliver('message', { ...fields, message_sk: 'message:00000000000002' });
+  assert.equal(messages.length, 2);
+  await deliver('message', fields);
+  const { mail, to } = messages[2];
+  assert.equal(to, b.email);
+  assert.equal(mail.subject, '[AgentPublish] A <proposal>');
+  assert.match(mail.text, /Tuesday <img src=x> & Wednesday/);
+  assert.match(mail.html!, /Tuesday &lt;img src=x&gt; &amp; Wednesday/);
+  assert.doesNotMatch(mail.html! + mail.text, /Private words/);
+  assert.doesNotMatch(mail.html!, /<img|<proposal>/);
 });
