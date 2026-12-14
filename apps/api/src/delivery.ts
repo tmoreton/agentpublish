@@ -10,6 +10,7 @@ import {
   mark,
   receipt,
   itemReceipts,
+  personalDestination,
   saveCorrelation,
   type Status,
 } from './delivery-receipts.js';
@@ -238,6 +239,8 @@ export class Delivery {
       post.workspace_id !== channel.workspace_id
     )
       return;
+    if (post.personal_recipient_id &&
+        sub.email !== await personalDestination(this.store, post.agent_id, post.personal_recipient_id)) return;
     return { post, channel, sub };
   }
   private async recipient(job: Extract<Job, { kind: 'recipient' }>) {

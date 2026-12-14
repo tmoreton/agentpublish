@@ -1,6 +1,7 @@
 import type { Guide, Group } from './types'
 import { comparisons } from './comparisons'
 import { disconnectInstructions, firstEmailSteps } from './agent-connection'
+import { scheduledAgents } from './scheduled-agents'
 import { cli } from './cli'
 import { terms } from './terms'
 import { developer } from './developer'
@@ -9,7 +10,7 @@ import { integrations } from './integrations'
 import { policies } from './policies'
 import { useCases } from './use-cases'
 
-const articles = [...developer, cli, terms, ...integrations, ...useCases, emailReplies, ...comparisons, ...policies]
+const articles = [...developer, scheduledAgents, cli, terms, ...integrations, ...useCases, emailReplies, ...comparisons, ...policies]
 function directory(
   path: string,
   title: string,

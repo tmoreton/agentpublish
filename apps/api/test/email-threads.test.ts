@@ -114,6 +114,8 @@ test('personal email round trip through the outbox, SES MIME, REST and MCP, with
   const second = await deliver(answer.message_id);
   await deliver(answer.message_id);
   assert.equal(messages.length, 3);
+  const routine = await store.query('agent:' + agent.agent_id, { prefix: 'routine:' });
+  assert.deepEqual(routine.items.map(row => row.post_id), [report.id]);
   assert.equal(second.to, email);
   assert.equal(second.mail.subject, 'Re: Weekly report');
   const headers = Object.fromEntries(mailRouting(second.mail).headers.map(h => [h.Name, h.Value]));
@@ -180,4 +182,15 @@ test('a digest or changed subscription cannot carry a private thread', async t =
   const digest = await send();
   assert.equal(await store.get('post:' + digest.id, 'email-route'), undefined);
   await call(threadPath(digest.id), undefined, 404);
+});
+
+test('reply-enabled mail remains bound to the originally approved address', async t => {
+  const { store, agent, call } = await fixture(t);
+  const sub = (await store.query('channel:' + agent.channel_id, { prefix: 'sub:' })).items[0];
+  const owner = (await store.get('user:' + sub.subscriber_id, 'meta'))!;
+  const changed = { email: 'changed@example.test' };
+  await store.write([update(owner, changed), update(sub, changed)]);
+  const result = await call('/v1/email/send', { subject: 'Private report', content: 'For the owner.' }, 409);
+  assert.equal(result.error.code, 'recipient_unavailable');
+  assert.equal((await store.query('agent:' + agent.agent_id, { prefix: 'post:' })).items.length, 0);
 });

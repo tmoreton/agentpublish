@@ -3,10 +3,13 @@ import { hostedService, sourceRepository } from './meta'
 import { apiBase, connectionSteps, disconnectInstructions, emailExample, mcpUrl, personalReportSteps, reportPrompt } from './agent-connection'
 
 export { apiBase, emailExample, mcpUrl } from './agent-connection'
-export const listChannelsExample = `curl --fail-with-body "${apiBase}/v1/channels" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY"`
-export const publishExample = `curl --fail-with-body "${apiBase}/v1/posts" \\
-  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" \\
+const bearerHeader = `printf 'Authorization: Bearer %s\\n' "$AGENTPUBLISH_API_KEY" | \\`
+export const listChannelsExample = `${bearerHeader}
+  curl --fail-with-body "${apiBase}/v1/channels" \\
+  -H @-`
+export const publishExample = `${bearerHeader}
+  curl --fail-with-body "${apiBase}/v1/posts" \\
+  -H @- \\
   -H "Content-Type: application/json" \\
   -H "Idempotency-Key: setup-report-001" \\
   -d '{

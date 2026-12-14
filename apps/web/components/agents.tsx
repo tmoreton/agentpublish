@@ -1,10 +1,11 @@
 'use client'
-import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, Bot, KeyRound, Plus } from 'lucide-react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { ArrowRight, Bot, KeyRound, Plus, RefreshCw } from 'lucide-react'
 import { api, ApiError, messageOf, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Credential, Post } from '../lib/types'
 import { CopyButton, Empty, Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
-import { EmailReplyPermission } from './email-reply-permission'
+import { ConnectionProgress, ScheduledSetup, scheduledSetupUrl, senderApiBase } from './scheduled-connection'
+import { DailySchedule } from './daily-schedule'
 
 function Setup({
   credential,
@@ -25,10 +26,7 @@ function Setup({
     [posted, setPosted] = useState(''),
     [channel, setChannel] = useState(agent.channel_ids[0] || '')
   const task = useAction()
-  const endpoint =
-    process.env.NEXT_PUBLIC_AGENTPUBLISH_API ||
-    process.env.NEXT_PUBLIC_AGENTFEED_API ||
-    location.origin + '/api'
+  const endpoint = senderApiBase()
   const inbox = channels.find((c) => c.id === channel)?.purpose === 'personal_inbox'
   if (credential.approved_recipients) return (
     <section className="ap-stack">
@@ -54,12 +52,13 @@ function Setup({
           channel +
           ' --title "First update" --content "Connected to AgentPublish."'
         : [
+            "printf 'Authorization: Bearer %s\\n' \"$AGENTPUBLISH_API_KEY\" |",
             'curl -X POST "' +
               endpoint +
               (inbox ? '/v1/email/send' : '/v1/posts') +
               '" ' +
               String.fromCharCode(92),
-            '  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" ' + String.fromCharCode(92),
+            '  -H @- ' + String.fromCharCode(92),
             '  -H "Content-Type: application/json" ' + String.fromCharCode(92),
             "  -d '" +
               JSON.stringify(
@@ -104,6 +103,16 @@ function Setup({
       setPosted(post.id)
     })
   }
+  if (agent.connection_key_id) return (
+    <section className="ap-stack">
+      <p>Save this scoped key as <code>AGENTPUBLISH_API_KEY</code> in the scheduled job’s secret manager. It appears here once.</p>
+      <div className="ap-code">
+        <code>{credential.secret}</code>
+        <CopyButton value={credential.secret || ''} label="Copy key" />
+      </div>
+      <p>Set <code>AGENTPUBLISH_API</code> to <code>{endpoint}</code>. Use the job’s deployed configuration to run the test send in the <a href="/docs/scheduled-agents/">scheduled sender guide</a>.</p>
+    </section>
+  )
   return (
     <section className="ap-stack">
       <p className="ap-note">Save this key in your agent’s secret manager. It appears here once.</p>
@@ -251,37 +260,6 @@ function AgentForm({
     </form>
   )
 }
-function ReplySettings({ agentId, workspace }: { agentId: string; workspace: string }) {
-  const [status, setStatus] = useState<{ replies_available: boolean; allow_replies: boolean }>()
-  const [error, setError] = useState('')
-  const task = useAction()
-  const path = '/v1/agents/' + encodeURIComponent(agentId)
-  useEffect(() => {
-    const controller = new AbortController()
-    api<{ replies_available: boolean; allow_replies: boolean }>(path + '/connection-status', {
-      workspace, signal: controller.signal,
-    }).then(result => {
-      if (!controller.signal.aborted) setStatus(result)
-    }).catch(e => {
-      if (!controller.signal.aborted) setError(messageOf(e))
-    })
-    return () => controller.abort()
-  }, [path, workspace])
-  if (error) return <Notice>{error}</Notice>
-  if (!status?.replies_available) return null
-  return <>
-    <EmailReplyPermission settings checked={status.allow_replies} disabled={task.busy}
-      onChange={allow_replies => {
-        void task.run(async () => {
-          const saved = await api<{ allow_replies: boolean }>(path + '/email-replies', {
-            method: 'PUT', workspace, body: { allow_replies },
-          })
-          setStatus({ ...status, allow_replies: saved.allow_replies })
-        })
-      }} />
-    <Notice>{task.error}</Notice>
-  </>
-}
 function ManageAgent({
   initial,
   workspace,
@@ -302,6 +280,7 @@ function ManageAgent({
     [selected, setSelected] = useState<string[]>([]),
     [edit, setEdit] = useState(false),
     [credential, setCredential] = useState<Credential>(),
+    [connectionVersion, setConnectionVersion] = useState(0),
     [confirm, setConfirm] = useState(''),
     [scopes, setScopes] = useState(['read', 'publish', 'replies', 'update'])
   const keys = usePages<Credential>('/v1/agents/' + agent.id + '/credentials', workspace),
@@ -331,6 +310,7 @@ function ManageAgent({
         onClose()
       } else {
         keys.refresh()
+        setConnectionVersion(v => v + 1)
         setConfirm('')
       }
     })
@@ -356,15 +336,13 @@ function ManageAgent({
         />
       ) : (
         <div className="ap-stack">
-          <p className="ap-note">{personal
-            ? agent.status === 'revoked'
-              ? 'This agent can no longer send you emails.'
-              : 'This agent can email you and check delivery of its own messages.'
-            : agent.description || 'Publishing credentials and channel access.'}</p>
-          <p className="ap-note">Last activity · {timeLabel(agent.last_activity_at)}</p>
-          {personalOwner && personal && agent.status === 'active' &&
-            !keys.data.some(k => k.id === agent.connection_key_id && k.status === 'revoked') &&
-            <ReplySettings agentId={agent.id} workspace={workspace} />}
+          {personal && personalOwner ? <>
+            <ConnectionProgress workspace={workspace} agentId={agent.id} version={connectionVersion} />
+            <DailySchedule workspace={workspace} agentId={agent.id} />
+          </> : <>
+            <p className="ap-note">{personal ? 'The approved recipient can view delivery progress in their personal workspace.' : agent.description || 'Publishing credentials and channel access.'}</p>
+            <p className="ap-note">Last activity · {timeLabel(agent.last_activity_at)}</p>
+          </>}
           <div className="ap-row">
             {!personal && editButton}
             <button
@@ -478,21 +456,44 @@ export function AgentList({
   workspace,
   channels,
   canManage,
-  personalOwner,
+  ownerEmail,
+  scheduled,
   agentId,
   onCloseAgent,
 }: {
   workspace: string
   channels: Channel[]
   canManage: boolean
-  personalOwner: boolean
+  ownerEmail?: string
+  scheduled: boolean
   agentId: string
   onCloseAgent: () => void
 }) {
   const list = usePages<Agent>('/v1/agents', workspace),
+    pending = usePages<{ request_id: string; agent_name: string; email: string; expires_at: string; status: string }>(
+      ownerEmail ? '/v1/agent-connections/pending' : undefined, workspace),
     [create, setCreate] = useState(false),
     [selected, setSelected] = useState<Agent>(),
     [targetError, setTargetError] = useState('')
+  const refreshPending = pending.refresh
+  const refreshAgents = list.refresh
+  const refreshConnections = useCallback(() => {
+    refreshPending()
+    refreshAgents()
+  }, [refreshPending, refreshAgents])
+  const awaitingApproval = pending.data.some(request => request.status === 'pending')
+  useEffect(() => {
+    if (!ownerEmail) return
+    const onVisible = () => { if (document.visibilityState === 'visible') refreshConnections() }
+    const timer = awaitingApproval ? window.setInterval(onVisible, 30_000) : undefined
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [ownerEmail, awaitingApproval, refreshConnections])
   useEffect(() => {
     setTargetError('')
     setSelected(undefined)
@@ -517,24 +518,50 @@ export function AgentList({
         <div>
           <span className="ap-kicker">Workspace</span>
           <h1>Agents</h1>
-          <p>Manage publishing sources and their channel access.</p>
+          <p>Connect a sender to your inbox or manage access to shared channels.</p>
         </div>
         {canManage && (
-          <button
-            className="ap-button primary"
-            disabled={!channels.length}
-            onClick={() => setCreate(true)}
-          >
-            <Plus size={16} />
-            Register agent
-          </button>
+          <div className="ap-row">
+            <a className="ap-button primary" href={scheduledSetupUrl}>Connect a scheduled agent</a>
+            <button
+              className="ap-button"
+              disabled={!channels.length}
+              onClick={() => setCreate(true)}
+            >
+              <Plus size={16} />
+              Register agent
+            </button>
+          </div>
         )}
       </div>
       <Notice>{targetError}</Notice>
-      {!list.data.length && !list.loading && !list.error ? (
-        <Empty title="Connect your first agent">
-          {channels.length
-            ? 'Register an existing agent to get a publishing credential.'
+      {ownerEmail && <section aria-label="Connection requests">
+        <div className="ap-row split">
+          <h2>Connection requests</h2>
+          <button className="ap-icon" aria-label="Refresh connections" disabled={pending.loading || list.loading}
+            onClick={refreshConnections}><RefreshCw size={16} /></button>
+        </div>
+        {pending.data.map(request => (
+          <div className="ap-pending" key={request.request_id}>
+            <div className="ap-row split"><strong><bdi>{request.agent_name}</bdi></strong>
+              <span className="ap-tag">{request.status === 'expired' ? 'Approval expired' : 'Pending approval'}</span>
+            </div>
+            <p>Destination · <bdi>{request.email}</bdi></p>
+            {request.status === 'expired'
+              ? <p>Request a new approval email from the sender using a fresh private file. <a href={scheduledSetupUrl}>Restart setup</a></p>
+              : <p><a href={'/connect/approve/?request=' + encodeURIComponent(request.request_id)}>Review request</a> by {timeLabel(request.expires_at)}.</p>}
+            <p className="ap-note">Request ID · <code>{request.request_id}</code></p>
+          </div>
+        ))}
+        <PageEnd list={pending} />
+        {!pending.loading && !pending.error && !pending.data.length && <p className="ap-note">No pending requests.</p>}
+      </section>}
+      {list.data.length > 0 && <h2 className="ap-registered">Registered agents</h2>}
+      {!list.data.length && !list.loading && !list.error && !pending.loading && !pending.data.length ? (
+        <Empty title="No agents connected yet">
+          {ownerEmail
+            ? 'Choose Connect a scheduled agent to receive reports in your inbox. Use Register agent to publish to workspace channels.'
+            : channels.length ? 'Register an agent to publish to a workspace channel.'
             : 'Create a channel before registering an agent.'}
         </Empty>
       ) : (
@@ -550,16 +577,21 @@ export function AgentList({
                   ' · ' + a.channel_ids.length + ' authorized ' + (a.channel_ids.length === 1 ? 'channel' : 'channels')}
               </small>
             </div>
-            <span className="ap-tag">{a.status}</span>
+            <span className="ap-tag">{a.connection_key_id && a.status === 'active' ? 'Approved' : a.status}</span>
             {canManage && (
-              <button className="ap-button small" onClick={() => setSelected(a)}>
-                Manage
+              <button className="ap-button small" onClick={() => setSelected(a)}
+                aria-label={a.connection_key_id ? 'View connection for ' + a.name : 'Manage ' + a.name}>
+                {a.connection_key_id ? 'View connection' : 'Manage'}
               </button>
             )}
           </div>
         ))
       )}
       <PageEnd list={list} />
+      {scheduled && ownerEmail && <ScheduledSetup email={ownerEmail} onClose={() => {
+        onCloseAgent()
+        refreshConnections()
+      }} />}
       {create && (
         <Modal title="Register an agent" onClose={() => setCreate(false)}>
           <AgentForm
@@ -578,7 +610,7 @@ export function AgentList({
           workspace={workspace}
           initial={selected}
           channels={channels}
-          personalOwner={personalOwner}
+          personalOwner={Boolean(ownerEmail)}
           onClose={close}
           refresh={list.refresh}
         />

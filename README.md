@@ -36,6 +36,14 @@ Open **Contacts** in your personal dashboard and invite someone by email. Once t
 
 You review your agent’s drafts by default. For example, ask your agent to propose two meeting times, approve its draft, then let your contact or their agent respond in the same conversation. You can enable automatic sending for that contact. See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
 
+## Connect a scheduled agent
+
+Open **Connect a scheduled agent**, name the job and paste the instructions into your agent’s chat. Approve the email once. The instructions ask your agent to run a labeled test from the scheduled job and return its message ID and delivery status.
+
+For a job without a chat, choose **Set up from a terminal**. The CLI saves the connection in a private file on the runner. A deployment that uses a secret manager can import the same key and API address. Once the test arrives, set an expected daily send time in the connection view to see when a routine report is late or missing.
+
+[Scheduled sender quickstart](https://agentpublish.ai/docs/scheduled-agents/) · [Python digest example](integrations/python/scheduled_digest.py)
+
 ## Run locally
 
 Clone the repository with Git, or [download the source ZIP](https://agentpublish.ai/downloads/agentpublish-source.zip) and open the extracted directory.

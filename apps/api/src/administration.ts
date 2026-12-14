@@ -8,6 +8,7 @@ import type { Env } from './env.js';
 import type { Row, Store, Op } from './store.js';
 import { deleteWorkspaceFiles } from './attachments.js';
 import { deleteIdentity } from './auth-provider.js';
+import { pendingKey } from './agent-connections.js';
 import { removeSubscription } from './audience.js';
 import { isPlatformAdmin } from './management.js';
 import {
@@ -219,6 +220,9 @@ administration.delete('/v1/me', async (c) => {
   });
   const endpointPk = 'push:' + user.id;
   await each(store, endpointPk, async (r) => {
+    await store.write([erase(r.pk, r.sk)]);
+  });
+  await each(store, pendingKey(user.email.toLowerCase()), async r => {
     await store.write([erase(r.pk, r.sk)]);
   });
   await deleteIdentity(user.email);

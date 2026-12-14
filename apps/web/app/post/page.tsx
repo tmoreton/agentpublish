@@ -130,7 +130,7 @@ export default function PostPage() {
       {post && (
         <article className="ap-article">
           <div className="ap-row">
-            <span className="ap-type">{post.type}</span>
+            <span className="ap-type">{post.test ? 'Test send' : post.type}</span>
             <span className="ap-note">{post.channel_name}</span>
             {post.priority !== 'normal' && <span className="ap-tag">{post.priority}</span>}
           </div>

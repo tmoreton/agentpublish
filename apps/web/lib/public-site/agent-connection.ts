@@ -128,6 +128,15 @@ export function isSetupPrompt(prompt: string) {
 
 export const onboardingPrompt = instructions + ' to email me a Markdown report. Use my existing connection or ask for my email address to set one up. After sending, tell me whether it was delivered.'
 
+export function scheduledAgentPrompt(site = origin, api = apiBase, sender?: { name: string; email: string }) {
+  const who = sender ? JSON.stringify(sender.name) + ' to email ' + sender.email : 'my agent to email my daily report'
+  return 'Connect ' + who + ' using ' + api + '. Use ' + site + '/docs/scheduled-agents/ for setup. ' +
+    (sender ? '' : 'Ask me for the job name and destination if needed. ') +
+    'Reuse my approved connection or ask me to approve by email. Keep the key in the scheduled job’s private settings. ' +
+    'Send one labeled test email from that job and give me its message ID and delivery status. ' +
+    'If you cannot run the job, give me the test command to run there.'
+}
+
 export const firstEmailSteps = [
   'Give your agent the email address where you want to receive reports.',
   'Open the approval link from your agent. If you’re already signed in, check the name and select Allow emails. You can also use the eight-digit connection code in the email if provided.',

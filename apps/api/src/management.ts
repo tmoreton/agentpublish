@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Env } from './env.js';
-import { ownedConnection } from './agent-connections.js';
+import { connectionStatus, ownedConnection } from './agent-connections.js';
 import type { Store, Row, Op } from './store.js';
 import { prepareInvitation } from './audience.js';
 import { grantRecipients } from './approved-recipients.js';
@@ -415,12 +415,8 @@ management.get('/v1/agents/:id', async (c) => {
   if (agent.workspace_id !== workspace.id) missing();
   return c.json(await agentView(store, agent));
 });
-management.get('/v1/agents/:id/connection-status', async (c) => {
-  const { store, agent } = await ownedConnection(c, c.req.param('id'));
-  const original = await store.get(agent.pk, 'cred:' + agent.connection_key_id);
-  const replies_available = canEnableEmailReplies(agent, original);
-  return c.json({ replies_available, allow_replies: replies_available && !!agent.reply_epoch });
-});
+management.get('/v1/agents/:id/connection-status', async (c) =>
+  c.json(await connectionStatus(c, c.req.param('id'))));
 management.put('/v1/agents/:id/email-replies', async (c) => {
   if (!emailRepliesAvailable()) missing();
   const { allow_replies } = await input(c, z.strictObject({ allow_replies: z.boolean() }));

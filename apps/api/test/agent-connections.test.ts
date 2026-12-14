@@ -5,6 +5,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createApp } from '../src/app.js';
 import { Delivery, type Job } from '../src/delivery.js';
+import { connectionMilestone } from '../src/delivery-receipts.js';
+import { suppressFeedback } from '../src/delivery-lambda.js';
 import type { Mail } from '../src/delivery-format.js';
 import { authenticateAgent, hash, update } from '../src/model.js';
 import { directMcpResource } from '../src/mcp-endpoints.js';
@@ -690,4 +692,161 @@ test('explicit tests are real, idempotent messages excluded from routine milesto
   const next = await (await send(ordinary)).json();
   assert.equal((await (await send({ ...ordinary, test: false })).json()).post_id, next.post_id);
   assert.deepEqual((await routine()).items.map(r => r.post_id), [next.post_id]);
+});
+
+test('the owner sees pending requests, accepted sends, simulation, provider receipts and revoked access', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  process.env.PUBLIC_SIGNUP = 'true';
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = fixture();
+  t.after(() => f.store.close());
+  const email = 'digest-owner@example.test';
+  const login = async (address: string) => {
+    const challenge = await (await f.call('/auth/start', { email: address })).json();
+    const response = await f.call('/auth/verify', { email: address, challenge: challenge.challenge, code: challenge.dev_code });
+    return { Cookie: response.headers.get('set-cookie')!.split(';')[0] };
+  };
+  const [owner, stranger] = await Promise.all([login(email), login('second-owner@example.test')]);
+  const pending = await f.start(email);
+  const get = (path: string, headers: Record<string, string> = owner) => f.call(path, undefined, headers, 'GET');
+  const pendingPath = '/v1/agent-connections/pending';
+  assert.deepEqual((await (await get(pendingPath)).json()).items, [{
+    request_id: pending.request_id, agent_name: 'Smoke agent', email, expires_at: pending.expires_at, status: 'pending',
+  }]);
+  assert.deepEqual((await (await get(pendingPath, stranger)).json()).items, []);
+  const workspace = await (await f.call('/v1/workspaces', { name: 'Other workspace' }, owner)).json();
+  const wrongWorkspace = { ...owner, 'X-Workspace-Id': workspace.id };
+  assert.equal((await get(pendingPath, wrongWorkspace)).status, 404);
+  assert.equal((await f.post('/approve', { verification_token: await f.deliver(pending.request_id) })).status, 200);
+  assert.deepEqual((await (await get(pendingPath)).json()).items, []);
+  const connection = await (await f.post('/poll', { poll_token: pending.poll_token })).json();
+  const sender = { Authorization: 'Bearer ' + connection.api_key };
+  const path = '/v1/agents/' + connection.agent_id + '/connection-status';
+  const status = async () => (await get(path)).json();
+  assert.deepEqual((await (await get(pendingPath)).json()).items, []);
+  assert.equal((await get(path, sender)).status, 403);
+  assert.equal((await get(path, stranger)).status, 404);
+  assert.equal((await get(path, wrongWorkspace)).status, 404);
+  assert.deepEqual(await status(), {
+    approved_at: new Date().toISOString(), destination: email, first_send_received_at: null,
+    replies_available: true, allow_replies: false,
+    credential_status: 'active', issued_credential_status: 'active', delivered_at: null, delivery_history_pending: false, last_attempt: null,
+  });
+  const send = (body: unknown) => f.call('/v1/email/send', body, sender);
+  const sample = { subject: 'Runtime check', content: 'Sample', test: true, idempotency_key: 'setup-check' };
+  assert.equal((await send({ ...sample, to: 'second-owner@example.test' })).status, 400);
+  const { message_id: sampleId } = await (await send(sample)).json();
+  const acceptedAt = new Date().toISOString();
+  assert.deepEqual((await status()).last_attempt, {
+    message_id: sampleId, accepted_at: acceptedAt, test: true, status: 'queued', provider_confirmation: false,
+  });
+  const pk = 'agent:' + connection.agent_id;
+  assert.equal((await f.store.query(pk, { prefix: 'routine:' })).items.length, 0);
+  const jobs: Job[] = [];
+  f.worker.io.enqueue = async batch => { jobs.push(...batch); };
+  await f.worker.run({ kind: 'outbox', id: sampleId });
+  await f.worker.run(jobs.shift()!);
+  assert.equal((await status()).last_attempt.status, 'simulated');
+  assert.equal((await status()).delivered_at, null);
+  assert.equal((await send({ ...sample, test: false })).status, 409);
+  t.mock.timers.tick(1000);
+  const routine = { subject: 'Digest', content: 'Saved research', idempotency_key: 'reddit-1' };
+  const { message_id } = await (await send(routine)).json();
+  const sub = (await f.store.query('channel:' + connection.channel_id, { prefix: 'sub:' })).items[0];
+  // A local transport stands in for a provider that acknowledges submission
+  // and confirms the recipient's mail server in a separate callback.
+  f.worker.io.simulated = false;
+  f.worker.io.mail = async (to, mail) => {
+    f.messages.push({ to, mail });
+    return { status: 'submitted', messageId: 'digest-ack' };
+  };
+  await f.worker.run({ kind: 'outbox', id: message_id });
+  await f.worker.run(jobs.shift()!);
+  assert.equal((await status()).last_attempt.status, 'submitted');
+  assert.equal((await status()).delivered_at, null);
+  await suppressFeedback(f.store, { eventType: 'Delivery', mail: { messageId: 'digest-ack' } });
+  assert.equal((await status()).delivered_at, new Date().toISOString());
+  assert.equal((await status()).last_attempt.status, 'delivered');
+  assert.equal((await status()).last_attempt.provider_confirmation, true);
+  assert.equal((await status()).first_send_received_at, acceptedAt);
+  const activity = (await status()).last_attempt.accepted_at;
+  t.mock.timers.tick(86400000);
+  // Even if delivery later becomes unavailable, retrying an accepted run retrieves its ID.
+  await f.store.write([update(sub, { email: 'second-owner@example.test' })]);
+  assert.equal((await send({ ...routine, idempotency_key: 'different-run' })).status, 409);
+  assert.equal((await (await send(routine)).json()).message_id, message_id);
+  assert.equal((await status()).last_attempt.accepted_at, activity);
+  assert.equal((await f.store.query(pk, { prefix: 'routine:' })).items.length, 1);
+  assert.equal(f.messages.filter(message => message.mail.subject === 'Digest').length, 1);
+  assert.ok(f.messages.every(message => message.to === email));
+  await suppressFeedback(f.store, { eventType: 'Bounce', mail: { messageId: 'digest-ack' } });
+  assert.equal((await status()).last_attempt.status, 'bounced');
+  assert.equal((await f.call('/v1/agent-connections/current', undefined, sender, 'DELETE')).status, 204);
+  assert.equal((await status()).credential_status, 'revoked');
+  assert.equal((await send(routine)).status, 401);
+  const cancelled = await f.start(email);
+  assert.equal((await f.post('/cancel', { verification_token: await f.deliver(cancelled.request_id) })).status, 204);
+  assert.deepEqual((await (await get(pendingPath)).json()).items, []);
+  const expiring = await f.start(email);
+  t.mock.timers.tick(16 * 60000);
+  assert.deepEqual((await (await get(pendingPath)).json()).items, [{
+    request_id: expiring.request_id, agent_name: 'Smoke agent', email, expires_at: expiring.expires_at, status: 'expired',
+  }]);
+  assert.equal((await f.post('/poll', { poll_token: expiring.poll_token })).status, 410);
+});
+
+test('older connections recover a retained delivery from earlier receipts in bounded pages', async t => {
+  const store = new LocalStore();
+  t.after(() => store.close());
+  const pk = 'agent:earlier';
+  await store.write([{ put: { pk, sk: 'meta', id: 'earlier' } }]);
+  const agent = (await store.get(pk, 'meta'))!;
+  const delivered_at = '2026-10-01T12:00:05.000Z';
+  for (let index = 0; index < 31; index++) {
+    const postId = String(index).padStart(2, '0');
+    await store.write([{ put: { pk, sk: 'post:' + postId, post_id: postId } }]);
+  }
+  await store.write([{ put: { pk: 'post:00', sk: 'delivery:one', status: 'delivered', updated_at: delivered_at } }]);
+  assert.deepEqual(await connectionMilestone(store, agent), { delivered_at: null, delivery_history_pending: true });
+  assert.deepEqual(await connectionMilestone(store, agent), { delivered_at, delivery_history_pending: false });
+  await store.write([{ del: { pk: 'post:00', sk: 'delivery:one' } }]);
+  assert.deepEqual(await connectionMilestone(store, agent), { delivered_at, delivery_history_pending: false });
+});
+
+test('expired and rotated personal credentials show whether any approved key can still send', async t => {
+  process.env.PUBLIC_AGENT_ONBOARDING = 'true';
+  const f = fixture();
+  t.after(() => f.store.close());
+  const email = 'rotating-sender@example.test';
+  const pending = await f.start(email);
+  await f.post('/approve', { verification_token: await f.deliver(pending.request_id) });
+  const connection = await (await f.post('/poll', { poll_token: pending.poll_token })).json();
+  const challenge = await (await f.call('/auth/start', { email })).json();
+  const login = await f.call('/auth/verify', { email, challenge: challenge.challenge, code: challenge.dev_code });
+  const cookie = { Cookie: login.headers.get('set-cookie')!.split(';')[0] };
+  const agentPath = '/v1/agents/' + connection.agent_id;
+  const status = async () => (await f.call(agentPath + '/connection-status', undefined, cookie, 'GET')).json();
+  const key = (await f.store.get('key:' + hash(connection.api_key), 'meta'))!;
+  const index = (await f.store.get('agent:' + connection.agent_id, 'cred:' + key.id))!;
+  const expired = { expires_at: new Date(Date.now() - 1000).toISOString() };
+  await f.store.write([update(index, expired), update(key, expired)]);
+  const attempt = await f.call('/v1/email/send', { subject: 'Digest', content: 'Saved' },
+    { Authorization: 'Bearer ' + connection.api_key });
+  assert.equal(attempt.status, 401);
+  const failure = (await attempt.json()).error;
+  assert.equal(failure.code, 'credential_expired');
+  assert.match(failure.message, /new connection on the sender/);
+  assert.equal((await f.post('/poll', { poll_token: pending.poll_token })).status, 410);
+  const credentialPath = agentPath + '/credentials';
+  await f.call(credentialPath, { scopes: ['delivery:read:own'] }, cookie);
+  assert.equal((await status()).credential_status, 'expired');
+  const replacement = await (await f.call(credentialPath, {}, cookie)).json();
+  await f.call(credentialPath + '/' + key.id, undefined, cookie, 'DELETE');
+  assert.equal((await status()).issued_credential_status, 'revoked');
+  assert.equal((await status()).credential_status, 'active');
+  assert.equal((await f.call('/v1/email/send', { subject: 'Replacement', content: 'Saved' },
+    { Authorization: 'Bearer ' + replacement.secret })).status, 202);
+  await f.call(agentPath, undefined, cookie, 'DELETE');
+  assert.equal((await status()).credential_status, 'revoked');
+  assert.equal((await f.call('/v1/me', undefined, { Authorization: 'Bearer ' + replacement.secret }, 'GET')).status, 401);
 });

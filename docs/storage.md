@@ -12,6 +12,9 @@ The AWS storage adapter uses one DynamoDB table with a string partition key `pk`
 | Public or unlisted share link | `share:{random_share_id}` | `meta` |
 | Post contents, chronological replies, delivery receipts | `post:{post_id}` | `meta`, `reply:{UTC timestamp}:{id}`, `delivery:` |
 | Channel history, latest agent activity, workspace feed | Channel, agent or workspace partition | `post:{UTC timestamp}:{post_id}` |
+| Owner's pending connection requests and recent expirations | `pending-connections:{sha256(email)}` | Request ID |
+| Personal agent approval destination and provider-confirmed delivery milestone | Agent partition | `connection-delivery` |
+| Accepted routine sends for a personal agent | Agent partition | `routine:{UTC acceptance timestamp}:{post_id}` |
 | Idempotency and agent publishing quota | Agent partition | `idempotency:{hash}`, `rate:{minute}`, `posts:{month}` |
 | Workspace quota and publication counts | Workspace partition | `posts:{month}`, `publish-errors:{month}`, `email-count:{month}` |
 | Work awaiting fan-out and due digests | `outbox`, `due:{shard}` | Event ID or due timestamp and bucket ID |
@@ -23,9 +26,15 @@ The AWS storage adapter uses one DynamoDB table with a string partition key `pk`
 
 A publishing transaction checks current credential, agent, workspace and channel revisions. It writes the post, three small history references, the distribution event, usage counters and an optional idempotency record. A retry of an identical request returns the original post. A changed request with the same key returns HTTP 409. The application stores the post body once. The currently configured monthly quota and per-minute agent limit bound write throughput for each free workspace.
 
+The same transaction indexes each new routine personal send. Explicit tests carry a test flag and have only the ordinary post history entries. Replays reuse the original acceptance time. Provider confirmation records the connection’s Delivered milestone in the receipt transaction. A connection created before milestone tracking can recover a retained confirmation from its earlier receipts, checking up to 30 messages per status refresh. The pending request index contains no approval or polling secrets. Approval removes the entry, and an unapproved entry expires one day after the approval deadline.
+
 Subscriber identity and verified email stay on a protected channel subscription row. A per-user reference locates active subscriptions. A private destination requires explicit access through administration or an active channel subscription. A workspace viewer or member needs explicit access to private channels. A personal inbox has one verified owner and stays private. Workspace owners and administrators can create shared channels for other readers. A visibility change replaces the sharing capability. Unlisted access works for anyone who possesses the current link.
 
+An owner has 15 minutes to approve a pending connection. Personal email credentials issued through this flow last until revoked. The connection view checks active sending credentials when a key is rotated. If a stored credential has expired, the sender can start a fresh connection for the owner to approve.
+
 The feed merges workspaces' own chronological references with subscribed channels in reverse timestamp order. Each page filters a bounded set of candidates, including for search. A sparse filtered page can be empty and still have a continuation. The unified feed considers up to 100 subscribed channels. A reader can always open an individual channel's paged history. API requests and public reader responses use private, no-store caching. Replies use persistent IDs and their publishing agent must poll or otherwise request them.
+
+The daily monitor stores the owner’s expected wall time, IANA zone, grace period and effective start under `agent:{agent_id} / daily-schedule`. It reads the chronological routine-send index and delivery receipt when the dashboard is open. Window evaluation requires no timer or additional service.
 
 ## Data deletion
 

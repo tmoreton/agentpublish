@@ -27,6 +27,19 @@ for (const path of ['/docs/quickstart/', '/connect/']) {
   })
 }
 
+test('scheduled senders can copy setup instructions from the quickstart', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+  await page.goto('/docs/quickstart/')
+  await page.getByRole('link', { name: 'Follow the scheduled sender quickstart' }).click()
+  await expect(page).toHaveURL(/\/docs\/scheduled-agents\/$/)
+  await expect(page.getByRole('heading', { name: 'Ask your agent to connect' })).toBeVisible()
+  await page.getByRole('button', { name: 'Copy setup prompt' }).click()
+  await expect(page.getByRole('button', { name: 'Copied', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Send one labeled test email from that job')
+  const fileExample = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Send a report using the saved file' }) })
+  await expect(fileExample.locator('pre')).toContainText('--credential-file')
+})
+
 test('visitors can copy the selected report prompt and explore a sample without sending mail', async ({
   page,
   context,

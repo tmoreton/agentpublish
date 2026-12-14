@@ -799,3 +799,41 @@
     justify-self: end;
   }
 }
+
+.ap .ap-milestones {
+  margin: 0;
+  border-block: 1px solid var(--line);
+}
+.ap .ap-milestones > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 7px 0;
+}
+.ap .ap-milestones dd {
+  margin: 0;
+  color: var(--muted);
+}
+.ap .ap-attempt,
+.ap .ap-pending {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.ap .ap-attempt {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 12px;
+}
+.ap .ap-setup-step,
+.ap .ap-pending {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.ap .ap-pending { margin-top: 12px; }
+.ap .ap-registered { margin: 24px 0 8px; }
+.ap .ap-setup-options > summary { cursor: pointer; }
+.ap .ap-setup-options[open] > summary { margin-bottom: 14px; }
+
+.ap .ap-setup-prompt { overflow-wrap: anywhere; }

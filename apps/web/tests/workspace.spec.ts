@@ -100,6 +100,31 @@ test('mobile workspace navigation and system color preferences', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('returning to Agents after approving a sender shows its connected entry', async ({ page }) => {
+  const email = 'returning-' + randomUUID() + '@example.test'
+  const request = { request_id: 'digest-request', agent_name: 'Daily research', email, status: 'pending',
+    expires_at: new Date(Date.now() + 900_000).toISOString() }
+  const agent = { id: 'digest-sender', name: request.agent_name, connection_key_id: 'key-id', status: 'active' }
+  let status: 'new' | 'pending' | 'approved' = 'new'
+  await page.route('**/api/v1/agent-connections/pending', route => route.fulfill({ json: { items: status === 'pending' ? [request] : [] } }))
+  await page.route('**/api/v1/agents', route => route.fulfill({ json: { items: status === 'approved' ? [agent] : [] } }))
+  await page.goto('/dashboard/?view=agents')
+  await login(page, email)
+  const requests = page.getByRole('region', { name: 'Connection requests' })
+  await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeVisible()
+  status = 'pending'
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(requests).toContainText('Pending approval')
+  await expect(page.getByRole('heading', { name: 'No agents connected yet' })).toBeHidden()
+
+  status = 'approved'
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(requests).toContainText('No pending requests')
+  const connected = page.locator('.ap-list-item').filter({ hasText: request.agent_name })
+  await expect(connected).toContainText('Approved')
+  await expect(connected.getByRole('button', { name: 'View connection for Daily research' })).toBeVisible()
+})
+
 test('a new account sends a test email to its own verified inbox and sees receipt status', async ({
   page,
 }) => {
@@ -124,7 +149,7 @@ test('a new account sends a test email to its own verified inbox and sees receip
       },
       { timeout: 15_000 },
     )
-    .toBe('simulated')
+    .toBe('Simulated delivery')
 })
 
 test('an anonymous visitor reads a public report and subscribes independently', async ({

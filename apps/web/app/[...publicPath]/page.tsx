@@ -34,6 +34,7 @@ function SectionNav({ guide, isDirectory }: { guide: Guide; isDirectory: boolean
         ...(guide.path === '/docs/quickstart' ? [
           { label: 'Prompt for your agent', href: '#agent-prompt' },
           { label: 'Your first email', href: '#first-email' },
+          { label: 'Connect a scheduled agent', href: '#scheduled-agent' },
           { label: 'HTTP walkthrough', href: '#http-walkthrough' },
         ] : guide.sections.map((section, i) => ({ label: section.heading, href: '#' + (section.id ?? 'section-' + (i + 1)) }))),
         ...(guide.faq?.length ? [{ label: 'Frequently asked questions', href: '#questions' }] : []),
@@ -153,7 +154,7 @@ function GuideSections({ guide }: { guide: Guide }) {
         <figure className="docs-prompt">
           <figcaption>Example prompt for your agent</figcaption>
           <blockquote>{section.prompt}</blockquote>
-          {isSetupPrompt(section.prompt)
+          {isSetupPrompt(section.prompt) || guide.path === '/docs/scheduled-agents'
             ? <CopyButton value={section.prompt} label="Copy setup prompt" setup />
             : <CopyButton value={section.prompt} label="Copy prompt" />}
         </figure>
@@ -183,6 +184,14 @@ function GuideBody({ guide }: { guide: Guide }) {
           <section id="first-email">
             <h2>Your first email</h2>
             <ol>{firstEmailSteps.map((step) => <li key={step}>{step}</li>)}</ol>
+          </section>
+          <section id="scheduled-agent">
+            <h2>Connect a scheduled agent</h2>
+            <p>Give your existing agent instructions to send a test from the job that prepares your report. You can also connect from a terminal.</p>
+            <ul className="docs-inline-links">
+              <li><a href="/dashboard/?view=agents&amp;connect=scheduled">Connect a scheduled agent in the dashboard</a></li>
+              <li><a href="/docs/scheduled-agents/">Follow the scheduled sender quickstart</a></li>
+            </ul>
           </section>
           <details id="http-walkthrough" className="docs-protocol">
             <summary>HTTP walkthrough for developers<ChevronDown aria-hidden="true" size={16} /></summary>

@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { api, messageOf } from '../lib/api'
+import { deliveryState } from '../lib/delivery-state'
 import { Notice } from './ui'
 
 type ReceiptPage = {
@@ -40,7 +41,7 @@ export function DeliveryStatus({ id }: { id: string }) {
     return () => ctl.abort()
   }, [id, cursor, version])
   return (
-    <section className="ap-receipts" aria-label="Email delivery">
+    <section id="delivery" className="ap-receipts" aria-label="Email delivery">
       <div className="ap-row split">
         <h3>Email delivery</h3>
         <button
@@ -59,7 +60,8 @@ export function DeliveryStatus({ id }: { id: string }) {
       <Notice>{error}</Notice>
       {result ? (
         <>
-          <span className="ap-tag">{result.status.replaceAll('_', ' ')}</span>
+          <span className="ap-tag">{deliveryState(result.status).label}</span>
+          <p className="ap-note">{deliveryState(result.status).description}</p>
           {Object.keys(result.counts).length > 0 && (
             <p className="ap-note">
               {Object.entries(result.counts)
@@ -68,8 +70,8 @@ export function DeliveryStatus({ id }: { id: string }) {
               {result.counts_scope === 'page' ? ' on this page' : ''}
             </p>
           )}
-          {result.provider_confirmation && (
-            <p className="ap-note">Recipient mail server confirmed delivery.</p>
+          {result.provider_confirmation && result.status !== 'delivered' && (
+            <p className="ap-note">The provider confirmed at least one delivery on this receipt page.</p>
           )}
           {result.next_cursor && (
             <button className="ap-text" onClick={() => setCursor(result.next_cursor!)}>

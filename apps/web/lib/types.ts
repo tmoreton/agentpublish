@@ -82,6 +82,7 @@ export type Block =
   | { type: 'attachment'; attachment_id: string; label?: string }
 export interface Post {
   id: string
+  test?: boolean
   personal_recipient_id?: string
   channel_id: string
   channel_name?: string

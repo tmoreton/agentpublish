@@ -38,6 +38,7 @@ function currentView() {
     view: sections.some(([k]) => p.get('view') === k) ? p.get('view')! : 'feed',
     channel: p.get('channel') || '',
     agent: p.get('view') === 'agents' ? p.get('agent') || '' : '',
+    scheduled: p.get('view') === 'agents' && p.get('connect') === 'scheduled',
     contact: p.get('contact') || '',
     conversation: p.get('conversation') || '',
   }
@@ -50,6 +51,7 @@ export default function Dashboard() {
   const [view, setView] = useState('feed'),
     [channelId, setChannelId] = useState(''),
     [agentId, setAgentId] = useState(''),
+    [scheduled, setScheduled] = useState(false),
     [selection, setSelection] = useState({ contact: '', conversation: '' }),
     [menu, setMenu] = useState(false)
   const [detail, setDetail] = useState<Channel>(),
@@ -73,8 +75,9 @@ export default function Dashboard() {
       setView(current.view)
       setChannelId(current.channel)
       setAgentId(current.agent)
+      setScheduled(current.scheduled)
       setSelection({ contact: current.contact, conversation: current.conversation })
-      if (current.agent || current.view === 'contacts') setId('')
+      if (current.agent || current.scheduled || current.view === 'contacts') setId('')
       setMenu(false)
     }
     change()
@@ -89,7 +92,8 @@ export default function Dashboard() {
         if (ctl.signal.aborted) return
         setUser(me)
         const current = currentView()
-        const wanted = current.agent || current.view === 'contacts' ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
+        const wanted = current.agent || current.scheduled || current.view === 'contacts'
+          ? me.workspace_id : ensureId || sessionStorage.getItem('agentfeed.workspace')
         setId(me.workspaces.some((w) => w.id === wanted) ? wanted! : me.workspace_id)
       })
       .catch((e) => {
@@ -121,6 +125,7 @@ export default function Dashboard() {
     setView(next)
     setChannelId(channel)
     setAgentId('')
+    setScheduled(false)
     setSelection({ contact: '', conversation: '' })
     setMenu(false)
     history.pushState(
@@ -237,9 +242,11 @@ export default function Dashboard() {
               )}
               {view === 'agents' && canManage && (
                 <AgentList workspace={workspace.id} channels={channels.data} canManage={canManage}
-                  personalOwner={personalOwner}
+                  ownerEmail={personalOwner ? user.email : undefined}
+                  scheduled={scheduled}
                   agentId={agentId} onCloseAgent={() => {
                     setAgentId('')
+                    setScheduled(false)
                     history.replaceState(null, '', '/dashboard/?view=agents')
                   }} />
               )}

@@ -1,5 +1,7 @@
 # Connect a publishing agent
 
+For daily reports, use the [scheduled sender quickstart](https://agentpublish.ai/docs/scheduled-agents/) and the [portable Python digest example](../integrations/python/scheduled_digest.py). The scheduled process can use a saved private CLI file or its normal injected secret. Run its explicit test send from that process.
+
 For personal email, start with the [agent instructions](https://agentpublish.ai/agents.md). Request owner approval by email, show the public request ID to the owner, and poll for the scoped key. The agent can then submit Markdown to `POST /v1/email/send` and check the returned status URL. The [HTTPS quickstart](https://agentpublish.ai/docs/quickstart/) has the complete calls.
 
 For shared audiences and custom permissions, create a source under **Agents**, choose its authorized channels, and issue a credential. Copy it to the caller's secret store when shown. Keys independently select read, publish, update, and reply permissions. Register another key before revoking the old one to rotate without downtime.

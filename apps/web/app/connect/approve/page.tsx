@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Notice, Outer, useAction } from '../../../components/ui'
+import { Field, Notice, Outer, useAction } from '../../../components/ui'
 import { EmailReplyPermission } from '../../../components/email-reply-permission'
 import styles from './approval.module.css'
 import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../../lib/api'
@@ -20,9 +20,26 @@ type RequestDetails = {
   replies_available: boolean
 }
 
+async function reviewKey(proof: string) {
+  if (/^\d{8}$/.test(proof))
+    throw new Error('Use the eight-digit code with the agent that requested access. Here, open the email link or copy the longer confirmation key.')
+  if (!/^[A-Za-z0-9_-]{43}$/.test(proof))
+    throw new Error('Copy the entire confirmation key from your AgentPublish email and paste it here.')
+  try {
+    return await api<RequestDetails>('/v1/agent-connections/review', { body: { verification_token: proof } })
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 410)
+      throw new Error('This key could not open an active request. Check that you copied it in full. If the email is over 15 minutes old, ask your agent to start a new connection.')
+    throw error
+  }
+}
+
 export default function ApproveConnection() {
   const proof = useRef<{ verification_token: string } | { request_id: string } | undefined>(undefined)
   const [signIn, setSignIn] = useState('')
+  const heading = useRef<HTMLHeadingElement>(null)
+  const [manual, setManual] = useState(false)
+  const [keyInput, setKeyInput] = useState('')
   const [request, setRequest] = useState<RequestDetails>()
   const [allowReplies, setAllowReplies] = useState(false)
   const [error, setError] = useState('')
@@ -40,7 +57,7 @@ export default function ApproveConnection() {
       proof.current = { request_id }
     }
     if (!proof.current) {
-      setError('Open the confirmation link in your AgentPublish email.')
+      setManual(true)
       return
     }
     const controller = new AbortController()
@@ -58,6 +75,9 @@ export default function ApproveConnection() {
     })
     return () => controller.abort()
   }, [])
+  useEffect(() => {
+    if (request?.request_id) heading.current?.focus()
+  }, [request?.request_id])
 
   const approved = request?.status === 'approved'
   const waiting = approved && request?.claim_pending
@@ -91,8 +111,8 @@ export default function ApproveConnection() {
   return (
     <Outer account>
       <div className={'ap-auth ' + styles.confirmation}>
-        <h1>{cancelled ? 'Request cancelled' : waiting ? 'Email access approved' : approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
-        <Notice>{error || task.error}</Notice>
+        <h1 ref={heading} tabIndex={-1}>{cancelled ? 'Request cancelled' : waiting ? 'Email access approved' : approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
+        {!manual && <Notice>{error || task.error}</Notice>}
         {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
         {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
         <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
@@ -104,7 +124,26 @@ export default function ApproveConnection() {
             <p>You can also open the confirmation link in your AgentPublish email.</p>
           </>
         )}
-        {!cancelled && !request && !error && !signIn && <p role="status">Loading your request…</p>}
+        {manual && !request && !cancelled && (
+          <form className="ap-stack" onSubmit={event => {
+            event.preventDefault()
+            void task.run(async () => {
+              setError('')
+              const verification_token = keyInput.trim()
+              const details = await reviewKey(verification_token)
+              proof.current = { verification_token }
+              setManual(false)
+              setKeyInput('')
+              setRequest(details)
+            })
+          }}>
+            <p id="key-help">Open the confirmation link in your AgentPublish email. If your email includes a long confirmation key, paste it here.</p>
+            <Field label="Confirmation key"><input type="password" required autoComplete="off" aria-describedby={error || task.error ? 'key-help key-error' : 'key-help'} value={keyInput} onChange={e => setKeyInput(e.target.value)} /></Field>
+            {(error || task.error) && <p className="ap-notice" id="key-error" role="alert">{error || task.error}</p>}
+            <button className="apub-btn apub-primary" disabled={task.busy}>Review request</button>
+          </form>
+        )}
+        {!manual && !cancelled && !request && !error && !signIn && <p role="status">Loading your request…</p>}
         {request && (waiting ? (
           <>
             <p className="ap-intro" role="status">Waiting for <bdi>{request.agent_name}</bdi> to finish connecting.</p>
@@ -122,7 +161,8 @@ export default function ApproveConnection() {
           </>
         ) : approved ? (
           <>
-            <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>. You can close this page.</p>
+            <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>.</p>
+            <p>Return to your agent to send an email. For a scheduled job, run its test send from the same environment it uses for reports.</p>
             <a className="apub-btn apub-secondary" href={request.agent_id ? personalAgentUrl(request.agent_id) : '/dashboard/?view=agents'}>Manage this agent <ArrowRight size={16} aria-hidden="true" /></a>
           </>
         ) : (

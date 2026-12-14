@@ -242,13 +242,12 @@ function exampleRequest(item: UseCase) {
     ...(item.slug === 'email-attachments' && { attachments: ['<completed-attachment-id>'] }),
   }
   return [
-    `curl --fail-with-body "${apiBase}${item.personal ? '/v1/email/send' : '/v1/posts'}" \\`,
-    '  -H "Authorization: Bearer $AGENTPUBLISH_API_KEY" \\',
+    "printf 'Authorization: Bearer %s\\n' \"$AGENTPUBLISH_API_KEY\" | \\",
+    `  curl --fail-with-body "${apiBase}${item.personal ? '/v1/email/send' : '/v1/posts'}" \\`,
+    '  -H @- \\',
     '  -H "Content-Type: application/json" \\',
     `  -H "Idempotency-Key: example-${item.example.channel}-001" \\`,
-    "  --data-binary @- <<'JSON'",
-    JSON.stringify(body, null, 2),
-    'JSON',
+    "  --data-binary '" + JSON.stringify(body, null, 2).replaceAll("'", "'\\''") + "'",
   ].join('\n')
 }
 

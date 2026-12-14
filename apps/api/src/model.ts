@@ -185,6 +185,12 @@ export function personalKeyStatus(agent: Row, key?: Row): 'active' | 'revoked' |
   return 'active';
 }
 
+export function inactivePersonalKey(status: 'revoked' | 'expired', httpStatus = 401): never {
+  return fail(httpStatus, 'credential_' + status, 'This personal email credential has ' +
+    (status === 'expired' ? 'expired' : 'been revoked') +
+    '. Start a new connection on the sender and ask the owner to approve it by email.');
+}
+
 // Authentication looks up the hashed secret. Agent owners list and revoke it by ID.
 // The caller commits both records together with its authorization checks.
 export function newAgentCredential(credentialHash: string, fields: {
@@ -375,10 +381,13 @@ export async function authenticateAgent(store: Store, token: string, expectedRes
     credentialHash = grant.credential_hash;
   } else if (!/^af_[A-Za-z0-9_-]{43}$/.test(token)) unauthorized();
   const key = await profile(store, 'key:' + credentialHash);
-  if (!key || key.status !== 'active') unauthorized();
+  if (!key) unauthorized();
   const agent = await profile(store, agentPk(key.agent_id));
-  if (!agent || agent.status !== 'active' || key.workspace_id !== agent.workspace_id)
-    unauthorized();
+  if (!agent || key.workspace_id !== agent.workspace_id) unauthorized();
+  if (agent.connection_key_id) {
+    const state = personalKeyStatus(agent, key);
+    if (state !== 'active') inactivePersonalKey(state);
+  } else if (key.status !== 'active' || agent.status !== 'active') unauthorized();
   const workspace = await required(store, wsPk(agent.workspace_id));
   const scopes = effectiveScopes(agent, key);
   // OAuth consent predating this opt-in cannot gain access to private mail.

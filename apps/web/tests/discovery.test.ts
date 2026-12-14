@@ -116,7 +116,7 @@ test('public text routes work without a session and mirror the registry', async 
     assert.ok(complete.includes(guide.description), guide.path)
     for (const { code } of guide.sections) if (code) assert.ok(complete.includes(code), guide.path)
   }
-  for (const path of ['/docs/quickstart', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md', '/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/email-replies', '/use-cases/daily-digests']) {
+  for (const path of ['/docs/quickstart', '/docs/scheduled-agents', '/docs/mcp', '/docs/api', '/docs/authentication', '/openapi.json', '/skills/agentpublish/SKILL.md', '/send-email-from-ai-agent', '/mcp', '/use-cases/task-completion', '/use-cases/email-replies', '/use-cases/daily-digests']) {
     assert.ok(index.includes('](' + url(path) + ')'), path)
   }
   assert.ok(instructions.includes('Source: ' + url('/docs/agents')))

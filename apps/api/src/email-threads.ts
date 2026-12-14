@@ -7,7 +7,7 @@ import {
   fail, guard, hash, input, limit, missing, now, page, personalReplyScope, postPk, profile, remove,
   required, resolveChannel, scope, uid, unauthorized, update, userPk, wsPk, type Ctx,
 } from './model.js';
-import { suppressKey } from './delivery-receipts.js';
+import { personalDestination, suppressKey } from './delivery-receipts.js';
 import { mailSubject } from './email-frame.js';
 
 export const threadReplyInput = z.strictObject({
@@ -33,13 +33,16 @@ export async function threadWrites(store: Store, agent: Row, key: Row, channel: 
     if (parent) denied();
     return [];
   }
-  const [sub, owner] = await Promise.all([
+  const [sub, owner, destination] = await Promise.all([
     store.get(channel.pk, 'sub:' + channel.owner_id), profile(store, userPk(channel.owner_id)),
+    personalDestination(store, agent.id, channel.owner_id),
   ]);
   if (!sub || !owner || !addressMatches(sub, channel, owner)) {
     if (parent) fail(409, 'recipient_unavailable', 'Email replies require immediate delivery to the approved inbox.');
     return [];
   }
+  if (sub.email !== destination)
+    fail(409, 'recipient_unavailable', 'This inbox no longer matches the approved recipient. Ask the owner to reconnect this agent.');
   if (parent && (sub.id !== parent.thread.subscription_id || hash(sub.email) !== parent.thread.recipient_hash))
     fail(409, 'recipient_unavailable', 'The original subscription changed. Start a new conversation.');
   if (await profile(store, suppressKey(sub.email)))

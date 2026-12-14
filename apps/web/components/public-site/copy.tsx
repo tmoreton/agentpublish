@@ -17,6 +17,8 @@ export function CopyButton({
   onCopyError?: () => void
 }) {
   const [status, setStatus] = useState('')
+  const [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
   useEffect(() => {
     if (!status) return
     // A different selected prompt should never appear to be on the clipboard.
@@ -40,7 +42,7 @@ export function CopyButton({
     }
   }
   return (
-    <button type="button" className={className} onClick={copy}>
+    <button type="button" className={className} onClick={copy} disabled={!ready}>
       {status === 'Copied' ? <Check size={15} /> : <Copy size={15} />}
       <span aria-live="polite">{status || label}</span>
     </button>
