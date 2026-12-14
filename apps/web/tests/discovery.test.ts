@@ -131,6 +131,13 @@ test('public text routes work without a session and mirror the registry', async 
   assert.equal(registry.remotes[0].url, origin + '/api/mcp')
   assert.equal(registry.websiteUrl, url('/'))
   assert.match(registry.description, /delivery receipts/)
+  assert.equal(registry.version, '0.1.1')
+  assert.deepEqual(registry.repository, { url: 'https://github.com/tmoreton/agentpublish', source: 'github' })
+  if (origin.startsWith('https://')) {
+    assert.deepEqual(registry.icons, [{ src: url('/icon-512.png'), mimeType: 'image/png', sizes: ['512x512'] }])
+  } else {
+    assert.equal(registry.icons, undefined)
+  }
   assert.equal(registry.name, new URL(origin).hostname.split('.').reverse().join('.') + '/agentpublish')
   const packagedSkill = readFileSync(new URL('../../../integrations/skill/SKILL.md', import.meta.url), 'utf8')
   assert.equal(packagedSkill, portable.replaceAll(origin, 'https://agentpublish.ai'), 'the packaged skill must match the hosted instructions')
