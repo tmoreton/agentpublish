@@ -32,6 +32,8 @@ python3 infrastructure/publish-site.py deployment-outputs.json --stage dev --reg
 
 The deployment helper builds the static site for the `PublicOrigin` returned by your stack. This configures its canonical URLs, agent instructions and API discovery. Keep the outputs file and deployment settings private. Use the generated site with its default hostname, or configure a domain you own.
 
+For public production sites, retain the [search and Analytics settings](search-discovery.md#optional-google-analytics-4) on each rebuild. The example workflow reads `AGENTPUBLISH_INDEXABLE`, `AGENTPUBLISH_GA_MEASUREMENT_ID` and `AGENTPUBLISH_GOOGLE_SITE_VERIFICATION` from the production environment variables. It enables Analytics in the hosting policy only for an indexable production site with a measurement ID. For a manual deployment, pass `-c googleAnalytics=true` to CDK when you enable Analytics and export the variables before running `publish-site.py --build`.
+
 ## Configure email and access
 
 - Set `emailMode=live` to deliver mail through your verified sender. Test with a recipient you control.

@@ -48,11 +48,15 @@ jobs:
           BRANDED_SIGN_IN_EMAILS: ${{ vars.BRANDED_SIGN_IN_EMAILS || 'false' }}
           OAUTH_CLIENTS: ${{ vars.OAUTH_CLIENTS }}
           AGENTPUBLISH_INDEXABLE: ${{ inputs.stage == 'prod' && vars.AGENTPUBLISH_INDEXABLE == 'true' && 'true' || 'false' }}
+          AGENTPUBLISH_GA_MEASUREMENT_ID: ${{ inputs.stage == 'prod' && vars.AGENTPUBLISH_INDEXABLE == 'true' && vars.AGENTPUBLISH_GA_MEASUREMENT_ID || '' }}
+          AGENTPUBLISH_GOOGLE_SITE_VERIFICATION: ${{ inputs.stage == 'prod' && vars.AGENTPUBLISH_INDEXABLE == 'true' && vars.AGENTPUBLISH_GOOGLE_SITE_VERIFICATION || '' }}
           AGENTPUBLISH_ALLOW_TRAINING: ${{ vars.AGENTPUBLISH_ALLOW_TRAINING || 'false' }}
         run: |
           : "${SENDER:?Set SES_FROM to the project sender}" "${IDENTITY:?Set SES_IDENTITY to its verified SES identity}"
           if [ -z "$OAUTH_CLIENTS" ]; then OAUTH_CLIENTS='{}'; fi
+          analytics=false
+          if [ -n "$AGENTPUBLISH_GA_MEASUREMENT_ID" ]; then analytics=true; fi
           pnpm run deploy --require-approval never --outputs-file "$GITHUB_WORKSPACE/deployment-outputs.json" -c "region=$AWS_REGION" -c "webDomain=$WEB_DOMAIN" -c "apiDomain=$API_DOMAIN" -c "apiCertificateArn=$API_CERTIFICATE_ARN" -c "emailMode=$EMAIL_MODE" -c "oauthClients=$OAUTH_CLIENTS" -c "stage=$STAGE" -c "sender=$SENDER" -c "senderIdentity=$IDENTITY" \
             -c "publicSignup=$SIGNUPS" -c "publicAgentOnboarding=$AGENT_ONBOARDING" -c "betaEmails=$BETA" -c "adminEmails=$ADMIN" \
-            -c "alertEmail=$ALERT" -c "emailReplies=$EMAIL_REPLIES" -c "brandedSignInEmails=$BRANDED_SIGN_IN_EMAILS"
+            -c "alertEmail=$ALERT" -c "googleAnalytics=$analytics" -c "emailReplies=$EMAIL_REPLIES" -c "brandedSignInEmails=$BRANDED_SIGN_IN_EMAILS"
           python3 infrastructure/publish-site.py deployment-outputs.json --stage "$STAGE" --region "$AWS_REGION" --build
