@@ -358,11 +358,13 @@ if (identity)
     }),
   );
 const replyEngine = repliesConfig ? fn('EmailReplies', 'reply-lambda', { NODE_ENV: 'production' }, 4, 30) : undefined;
+let threadingErrors: cw.Metric | undefined;
 if (repliesConfig && replyEngine) {
   replyEngine.addToRolePolicy(new iam.PolicyStatement({ actions: recordActions, resources: [table.tableArn] }));
-  const threading = configureEmailReplies(stack, {
+  const { threading, setup } = configureEmailReplies(stack, {
     root, sender, identityArn, replyEngine, config: repliesConfig, configArn: configurationArn(repliesConfig),
   });
+  threadingErrors = setup.metricErrors();
   const replyFeedback = configureFeedback(repliesConfig, 'ReplyFeedbackEvents');
   worker.node.addDependency(threading, replyFeedback);
   apiFn.node.addDependency(threading, replyFeedback);
@@ -433,6 +435,7 @@ for (const [id, metric, threshold] of [
   ['ApiErrors', apiFn.metricErrors(), 5],
   ['WorkerErrors', worker.metricErrors(), 5],
   ...(replyEngine ? [['ReplyErrors', replyEngine.metricErrors(), 1] as const] : []),
+  ...(threadingErrors ? [['ThreadingErrors', threadingErrors, 1] as const] : []),
 ] as const) {
   new cw.Alarm(stack, id, {
     metric,

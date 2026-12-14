@@ -38,9 +38,9 @@ jobs:
         run: |
           pnpm run synth --quiet --no-lookups -c sender=signin@example.test -c brandedSignInEmails=true -c trustedDevices=true
           node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-dev.template.json --branded-sign-in-emails
-      - name: Verify production hosting, asset isolation and budget alerts
+      - name: Verify production hosting, asset isolation, budget alerts and email reply routing
         run: |
-          pnpm run synth --quiet --no-lookups -c stage=prod -c googleAnalytics=true -c githubDeploy=true -c budgetUsd=10 -c alertEmail=ops@example.test
-          node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-prod.template.json --google-analytics --github-deploy
+          pnpm run synth --quiet --no-lookups -c stage=prod -c googleAnalytics=true -c githubDeploy=true -c budgetUsd=10 -c alertEmail=ops@example.test -c emailMode=live -c sender=reports@example.test -c emailReplies=true
+          node infrastructure/check-template.mjs infrastructure/cdk.out/AgentPublish-prod.template.json --google-analytics --github-deploy --email-replies
       - run: pnpm --dir apps/web exec playwright install --with-deps chromium
       - run: AGENTPUBLISH_TEST_EXPORT=1 pnpm test:e2e

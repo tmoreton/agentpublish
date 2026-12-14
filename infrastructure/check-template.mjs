@@ -86,6 +86,34 @@ if (replies) {
   assert.equal(MessageThreading.Status, 'ENABLED');
   assert.deepEqual(MessageThreading.ReplyRuleSetArn, { 'Fn::GetAtt': [threading.RuleSetId['Fn::GetAtt'][0], 'RuleSetArn'] });
   const lookup = arn => template.Resources[arn['Fn::GetAtt'][0]].Properties;
+  const checkTags = (resource, tags) => {
+    assert.ok(resource.Tags?.length);
+    assert.deepEqual(tags, resource.Tags.map(({ Key, Value }) => ({ key: Key, value: Value })));
+    if (process.argv.includes('--github-deploy'))
+      assert.ok(tags.some(t => t.key === 'CostCenter' && t.value === 'AgentPublish-prod'));
+  };
+  checkTags(lookup(threading.RuleSetId), threading.RuleSetTags);
+  checkTags(template.Resources[Reply.ConfigurationSetName.Ref].Properties, threading.ConfigurationSetTags);
+  const [watchId, watch] = Object.entries(template.Resources)
+    .find(([, r]) => r.Type === 'AWS::Events::Rule' && r.Properties.EventPattern);
+  assert.deepEqual(watch.Properties.EventPattern, {
+    source: ['aws.cloudformation'], 'detail-type': ['CloudFormation Stack Status Change'],
+    detail: {
+      'stack-id': [{ Ref: 'AWS::StackId' }],
+      'status-details': { status: ['UPDATE_COMPLETE', 'UPDATE_ROLLBACK_COMPLETE'] },
+    },
+  });
+  assert.equal(watch.Properties.Targets.length, 1);
+  const [target] = watch.Properties.Targets;
+  assert.deepEqual(JSON.parse(target.Input), { RequestType: 'Reconcile' });
+  const setup = lookup(target.Arn);
+  assert.ok(setup.Environment.Variables.THREADING_SETTINGS);
+  assert.ok(props('AWS::CloudWatch::Alarm').some(a => a.MetricName === 'Errors' && a.AlarmActions?.length &&
+    a.Dimensions?.some(d => d.Name === 'FunctionName' && d.Value.Ref === target.Arn['Fn::GetAtt'][0])));
+  const grants = props('AWS::Lambda::Permission').filter(p =>
+    p.Principal === 'events.amazonaws.com' && p.FunctionName['Fn::GetAtt']?.[0] === target.Arn['Fn::GetAtt'][0]);
+  assert.equal(grants.length, 1);
+  assert.deepEqual(grants[0].SourceArn, { 'Fn::GetAtt': [watchId, 'Arn'] });
   const engine = lookup(Reply.Engine.Lambda.FunctionArn);
   assert.ok(appFunctions.includes(engine));
   const role = lookup(Reply.RoleArn);
@@ -105,6 +133,11 @@ if (replies) {
     .filter(s => s.Action === 'ses:UpdateConfigurationSet');
   assert.equal(setupUpdates.length, 1);
   assert.deepEqual(setupUpdates[0].Resource, [send.Resource[1], MessageThreading.ReplyRuleSetArn]);
+  const grantsFor = action => statements(setup)
+    .filter(s => [s.Action].flat().includes(action)).map(s => s.Resource);
+  assert.deepEqual(grantsFor('ses:GetRuleSet'), [MessageThreading.ReplyRuleSetArn]);
+  assert.deepEqual(grantsFor('ses:UpdateRuleSet'), [MessageThreading.ReplyRuleSetArn]);
+  assert.deepEqual(grantsFor('ses:GetConfigurationSet'), [send.Resource[1]]);
   const engineActions = statements(engine).flatMap(s => s.Action);
   assert.ok(engineActions.includes('dynamodb:PutItem') && engineActions.every(a => a.startsWith('dynamodb:')));
   const workerSend = statements(consumer).find(s => s.Action === 'ses:SendEmail');
@@ -156,6 +189,6 @@ if (domain) {
 } else {
   assert.ok(rules.every((r) => r.Status !== '301'));
 }
-assert.equal(props('AWS::Events::Rule').length, 1);
+assert.equal(props('AWS::Events::Rule').length, replies ? 2 : 1);
 assert.ok(props('AWS::CloudWatch::Alarm').length >= 4);
 console.log('Validated generated serverless stack resources and isolation settings.');
