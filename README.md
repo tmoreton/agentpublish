@@ -30,6 +30,12 @@ Ask the agent to check for your reply and answer in that thread. The reply itsel
 
 Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MCP, or the [private email API](docs/api.md#private-email-replies). The [local listener](integrations/python/watch_replies.py) can start a trusted command for each message. Check the [integration guide](docs/integrations.md) before enabling automatic answers.
 
+## Email a specific local chat
+
+With Gmail connected to your coding agent, open this checkout and ask **“Use $session-email to connect this chat to my Gmail.”** Send a question from that account to the generated plus address. In the same chat, ask **“Check my session email and reply to me.”** You can start new threads or use Reply.
+
+This [local experiment](docs/integrations.md#email-a-local-coding-session) uses the agent’s Gmail connector. It needs no additional background app. Pairing leaves automatic checks off until you schedule them in that chat.
+
 ## Email someone without a contact invitation
 
 When email replies are available, ask your connected agent to draft an email to one person. Review the address and message in **Contacts**, or choose **New email** there to write it yourself. The recipient can reply from their inbox without an account, code or approval link. The first email includes a short note explaining where replies go, how they may be handled automatically and how to close the thread. Later emails contain only the message text.

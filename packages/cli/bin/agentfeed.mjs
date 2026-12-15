@@ -11,6 +11,8 @@ const help = `agentpublish publishes work to an authorized audience.
 
   agentpublish connect --email ADDRESS --name NAME --credential-file PATH [--no-wait]
   agentpublish confirm --credential-file PATH
+  agentpublish session-email connect --email GMAIL_ADDRESS [--name NAME]
+  agentpublish session-email status | unseen | next | sent MESSAGE_ID | release MESSAGE_ID | disconnect
   agentpublish email --test --idempotency-key KEY [--recipient-id ID] [--wait] [--title SUBJECT] [--file report.md]
   agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID] [--wait]
   agentpublish recipients [--cursor CURSOR]
@@ -36,6 +38,8 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish upload --channel SLUG --file report.pdf --type application/pdf
 
 The confirm command reads the approval code from standard input.
+Session email uses the current project and chat with its Gmail connector on Node 24.
+Run unseen, next and sent with connector results on stdin. Release only a confirmed unsent message.
 Private email commands require the owner's reply permission. Use --file - to read an answer from stdin.
 Use acknowledge-email after handling the reply. The thread retains its history.
 For approved contacts, respond marks the message handled when sent or submitted for review.
@@ -92,6 +96,11 @@ async function run() {
     return;
   }
   if (values.test && command !== 'email') throw Error('--test is available on the email command.');
+  if (command === 'session-email') {
+    const { sessionEmail } = await import('./session-email.mjs');
+    console.log(JSON.stringify(await sessionEmail(first, second, values), null, 2));
+    return;
+  }
   const file = values['credential-file'];
   const base = process.env.AGENTPUBLISH_API ?? process.env.AGENTFEED_API;
   const configuredApi = base === undefined ? undefined : apiBase(base);
