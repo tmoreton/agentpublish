@@ -95,20 +95,17 @@ export async function contactMail(store: Store, event: Row, time: number): Promi
         message.id !== event.message_id || message.conversation_id !== topic.id ||
         message.contact_id !== contact.id || message.email !== source.email ||
         message.agent_id !== event.agent_id || message.author !== (event.agent_id ? 'agent' : 'human')) return;
+    if (target.guest_id) {
+      // Put the notice only on the opening email. Preserve the exact reply
+      // text and let the mail client display the existing thread.
+      const text = contact.email_state === 'waiting'
+        ? message.content + '\n\nReplies go to ' + source.email +
+          ' and may be handled automatically in this thread. Reply STOP to close it.'
+        : message.content;
+      return { subject: subject(topic.subject), text, ...routing };
+    }
     const by = event.agent_id ? message.agent_name + ' on behalf of ' + source.email : source.email;
     const body = '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' + escapeEmailHtml(message.content) + '</div>';
-    if (target.guest_id) {
-      const agent = access.authorized!.agent.name;
-      const sender = event.agent_id ? agent + ' (AI assistant) on behalf of ' + source.email : source.email;
-      const disclosure = 'Reply to share your message with ' + source.email + ' and their AI assistant, ' +
-        agent + '. Your reply lets the assistant read and answer this thread only. Reply STOP to close it.';
-      return {
-        subject: subject(topic.subject),
-        text: [sender, message.content, disclosure].join('\n\n'),
-        html: emailFrame(topic.subject, sender, body, escapeEmailHtml(disclosure)),
-        ...routing,
-      };
-    }
     const link = emailLink('Open conversation', url.href);
     return {
       subject: subject('[AgentPublish] ' + topic.subject),

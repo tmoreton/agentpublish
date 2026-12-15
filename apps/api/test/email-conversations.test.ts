@@ -119,13 +119,10 @@ test('an MCP opening reaches the recipient only after owner review and a verifie
   await owner(path + '/drafts/' + id + '/approve', { auto_send: true });
   assert.equal((await call('start_email_conversation', body)).status, 'sent');
   const first = await deliver(id);
-  assert.ok(first.mail.text.includes(body.content));
-  assert.match(first.mail.html!, /&lt;test&gt;/);
-  assert.match(first.mail.text, /Planning assistant/);
-  assert.match(first.mail.text, /\bAI\b/i);
-  assert.match(first.mail.text, /this (email )?(thread|conversation)/i);
-  assert.match(first.mail.text, /STOP/);
-  assert.doesNotMatch(first.mail.text + first.mail.html, /sign in|\/dashboard|\/login|approve invitation/i);
+  assert.equal(first.mail.subject, body.subject);
+  assert.equal(first.mail.html, undefined);
+  assert.equal(first.mail.text, body.content + '\n\nReplies go to ' + sender +
+    ' and may be handled automatically in this thread. Reply STOP to close it.');
   assert.equal(mailRouting(first.mail).configuration, 'threaded');
   const followup = { content: 'Do not follow up yet.', idempotency_key: uid() };
   assert.equal((await owner(thread)).items[0].content, body.content);
@@ -165,7 +162,7 @@ test('an MCP opening reaches the recipient only after owner review and a verifie
   assert.equal(messages[0].conversation_id, conversation_id);
   await agent.call(thread + '/messages', followup, 400);
   await agent.call(thread + '/drafts', followup, 400);
-  const answer = { conversation_id, content: 'Great, Tuesday it is.', in_reply_to: messages[0].id, idempotency_key: uid() };
+  const answer = { conversation_id, content: 'Great, Tuesday it is.\n\nCan we keep it under $95?', in_reply_to: messages[0].id, idempotency_key: uid() };
   const result = await call('respond_to_message', answer);
   assert.equal(result.status, 'sent');
   assert.deepEqual(await call('respond_to_message', answer), result);
@@ -178,11 +175,15 @@ test('an MCP opening reaches the recipient only after owner review and a verifie
   assert.equal(sent[2].mail.thread, undefined);
   assert.doesNotMatch(sent[2].mail.text + sent[2].mail.html, /Tuesday works|Quoted opening/);
   assert.equal(last.mail.subject, 'Re: ' + first.mail.subject);
-  assert.ok(last.mail.text.includes(answer.content));
+  assert.equal(last.mail.text, answer.content);
+  assert.equal(last.mail.html, undefined);
+  assert.equal(mailRouting(last.mail).configuration, 'threaded');
   assert.equal(last.mail.thread?.conversationId, incoming.conversationId);
   assert.equal(last.mail.thread?.inReplyTo, incoming.messageId);
   const history = await call('get_conversation', { conversation_id });
   assert.deepEqual(history.items.map((item: { content: string }) => item.content), [body.content, incoming.text, answer.content]);
+  assert.equal(history.items[2].author, 'agent');
+  assert.equal(history.items[2].agent_name, 'Planning assistant');
   assert.doesNotMatch(JSON.stringify(history), /Quoted opening|recipient_hash|inReplyTo|grant_id/);
 });
 
@@ -220,7 +221,16 @@ test('replying to one opening cannot authorize another topic, account, agent or 
   assert.equal(await store.get('outbox', 'contact:message:' + draft.id), undefined);
   await owner(path + '/drafts/' + draft.id + '/approve', { auto_send: true }, 400);
   await owner(path + '/drafts/' + draft.id + '/approve', {});
-  assert.equal((await deliver(draft.id)).mail.thread?.inReplyTo, inbound.messageId);
+  const reviewed = (await deliver(draft.id)).mail;
+  assert.equal(reviewed.thread?.inReplyTo, inbound.messageId);
+  assert.equal(reviewed.text, item.content);
+  assert.equal(reviewed.html, undefined);
+  const note = { content: 'One more thought — keep the <original> wording.', idempotency_key: uid() };
+  const manual = await owner(thread + '/messages', note, 201);
+  const mail = (await deliver(manual.id)).mail;
+  assert.equal(mail.thread?.inReplyTo, inbound.messageId);
+  assert.equal(mail.text, note.content);
+  assert.equal(mail.html, undefined);
   await owner(path, {}, 204, 'DELETE');
   await agent.call(thread, undefined, 404);
   assert.equal(await routeReply(store, { ...inbound, messageId: '<late@example.test>' }), undefined);

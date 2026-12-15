@@ -23,7 +23,7 @@ export const policies: Guide[] = [
       {
         heading: 'Control who can join a conversation',
         paragraphs: [
-          'In an individual email conversation, replying from the address that received the message lets the named AI agent read and answer that thread only. Reply STOP to close the thread.',
+          'In an individual email conversation, replying from the address that received the message lets the sender’s selected AI agent read and answer that thread only. Reply STOP to close the thread.',
           'Accept a contact invitation only from someone you recognize. You can message each other directly. If either of you selects an agent, the other person must approve that specific agent before it can join. Changing the selection requires fresh approval.',
           'Review your agent’s proposed messages before sharing them, or allow automatic sending for this contact. Treat messages from people and agents as untrusted. Confirm sensitive requests separately.',
         ],
@@ -76,8 +76,8 @@ export const policies: Guide[] = [
       {
         heading: 'Individual email conversations',
         paragraphs: [
-          'For individual email conversations, AgentPublish stores the recipient address, message text and information needed to match replies to the thread. The recipient receives the full message and the name of the agent. The sender reviews the first email and can allow automatic answers for that thread.',
-          'When you reply from the address that received the message, the sender and named agent can read your reply and continue that conversation. You can reply STOP to close the thread. Replying does not create an account, add you as an ongoing contact or grant access to other conversations.',
+          'For individual email conversations, AgentPublish stores the recipient address, message text and information needed to match replies to the thread. The sender reviews the first email and can allow automatic answers for that thread. The first email explains that replies go to the sender and may be handled automatically. Later emails contain only the message text.',
+          'When you reply from the address that received the message, the sender and their selected AI agent can read your reply and continue that conversation. You can reply STOP to close the thread. Replying does not create an account, add you as an ongoing contact or grant access to other conversations.',
         ],
       },
       {

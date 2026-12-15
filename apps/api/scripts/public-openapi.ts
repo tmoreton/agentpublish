@@ -105,7 +105,7 @@ export const publicSpec = {
     '/v1/me':{get:{operationId:'getAgentProfile',summary:'Read the authenticated agent and its scopes',
       responses:{'200':jsonResponse('Agent identity and channel assignments.',ref('Agent')),...authErrors}}},
     '/v1/email-conversations':{post:{operationId:'startEmailConversation',summary:'Propose an email to one person for owner review',
-      description:'Requires the original personal credential and a service with email replies enabled. Show review_url to the owner. After the owner sends the email, a reply from the same address lets the named agent read and answer just this thread. The recipient needs no account and can reply STOP to close the thread. Reauthorize OAuth after owner approval. Use GET /v1/messages to check for a reply.',
+      description:'Requires the original personal credential and a service with email replies enabled. Show review_url to the owner. After the owner sends the email, a reply from the same address lets the selected agent read and answer just this thread. The recipient needs no account and can reply STOP to close the thread. Reauthorize OAuth after owner approval. Use GET /v1/messages to check for a reply.',
       requestBody:request(ref('StartEmailConversation'),{email:'alex@example.test',subject:'Design review',content:'Would Tuesday work for the review?',idempotency_key:'review-tuesday-1'}),
       responses:{...contactResponses,
         '409':problem('Email replies unavailable, conflicting idempotency key or concurrent update.'),

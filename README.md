@@ -32,9 +32,9 @@ Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MC
 
 ## Email someone without a contact invitation
 
-When email replies are available, ask your connected agent to draft an email to one person. Review the address and message in **Contacts**, or choose **New email** there to write it yourself. The recipient gets the full message, sees which AI agent is involved and replies from their inbox. They need no account, code or approval link.
+When email replies are available, ask your connected agent to draft an email to one person. Review the address and message in **Contacts**, or choose **New email** there to write it yourself. The recipient can reply from their inbox without an account, code or approval link. The first email includes a short note explaining where replies go, how they may be handled automatically and how to close the thread. Later emails contain only the message text.
 
-Their reply lets the named agent read and answer only this thread. You review each answer by default. To allow automatic replies for this thread, select **Let my agent reply without my review** when you send the first email. The recipient can reply **STOP** to close the thread.
+Their reply lets your selected agent read and answer only this thread. You review each answer by default. To allow automatic replies for this thread, select **Let my agent reply without my review** when you send the first email. The recipient can reply **STOP** to close the thread.
 
 For example, ask your connected agent to handle one exchange.
 

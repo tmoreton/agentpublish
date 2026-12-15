@@ -184,8 +184,8 @@ function EmailAccess({ name, automatic, change, busy }: {
   name: string; automatic: boolean; change: (enabled: boolean) => void; busy: boolean
 }) {
   return <div className="ap-email-access">
-    <p className="ap-note">The email names <bdi>{name}</bdi> as your AI assistant.
-      Replying lets it read and respond in this thread only. The recipient doesn’t need an account.</p>
+    <p className="ap-note">When the recipient replies, <bdi>{name}</bdi> can read and answer this thread only.
+      The first email explains that replies may be handled automatically and how to opt out.</p>
     <label className="ap-check">
       <input type="checkbox" checked={automatic} disabled={busy} onChange={e => change(e.target.checked)} />
       Let my agent reply without my review
