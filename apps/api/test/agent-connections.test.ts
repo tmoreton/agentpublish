@@ -208,7 +208,9 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
     }));
     try {
       assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(),
-        ['get_agent_profile','get_delivery_status','send_email_to_me']);
+        ['acknowledge_message','get_agent_profile','get_conversation','get_delivery_status','get_messages',
+          'request_approval','respond_to_message','send_email_to_me','start_email_conversation']);
+      assert.equal((await client.callTool({ name:'get_messages', arguments:{} })).isError, true);
       const sent = await client.callTool({ name:'send_email_to_me', arguments:mail });
       assert.equal((sent.structuredContent as { message_id: string }).message_id, receipt.message_id);
       const deniedReceipt = await client.callTool({ name:'get_delivery_status', arguments:{ message_id:other.message_id } });

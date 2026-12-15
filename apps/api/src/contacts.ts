@@ -4,7 +4,7 @@ import { emailField, rateLimit } from './auth.js';
 import type { Env } from './env.js';
 import type { Op, Row, Store } from './store.js';
 import {
-  agentPk, atomic, audit, bearer, channelPk, contactScope, create, cursor, denied, DomainError, fail, full, guard,
+  agentPk, atomic, audit, bearer, channelPk, contactScope, create, cursor, denied, DomainError, emailRepliesAvailable, fail, full, guard,
   hash, human, input, limit, missing, now, originalConnection, page, profile, provisionUser, remove,
   required, scope, uid, update, userPk, wsPk, type Ctx,
 } from './model.js';
@@ -16,7 +16,7 @@ const pair = (a: string, b: string) => 'contact-pair:' + hash(JSON.stringify([a,
 const indexKey = (r: Row) => 'contact:' + r.created_at + ':' + r.id;
 const current = (r: Row) => r.status === 'active' || (r.status === 'pending' && r.ttl * 1000 > Date.now());
 type Person = {
-  email: string; user_id?: string; workspace_id?: string; notify: boolean; email_content?: boolean;
+  email: string; user_id?: string; guest_id?: string; workspace_id?: string; notify: boolean; email_content?: boolean;
   agent_id?: string | null; approve_agent_id?: string | null; auto_send?: boolean; grant_id?: string | null;
 };
 export type Connection = { agent: Row; key: Row; credential: Row };
@@ -41,7 +41,8 @@ export async function contactUser(store: Store, id: string, email: string): Prom
 export async function contactPrincipal(c: Ctx): Promise<Principal> {
   const store = c.get('store'), actor = await bearer(c);
   if (actor) {
-    scope(actor.key, contactScope);
+    const proposing = c.req.method === 'POST' && c.req.path === '/v1/email-conversations';
+    scope(actor.key, proposing ? 'email:send:personal' : contactScope);
     const channel = await required(store, channelPk(actor.workspace.personal_channel_id));
     const account = await required(store, userPk(channel.owner_id));
     const principal = await contactUser(store, account.id, account.email);
@@ -84,21 +85,33 @@ export async function relation(p: Principal, r: Row) {
   const index = side(r, p);
   if (index < 0 || !current(r) || (p.actor && r.status !== 'active')) missing();
   const me: Person = r.people[index], peer: Person = r.people[1 - index];
+  // An email guest has no account, contact index or authority over any other topic.
+  if (r.email_only && (index !== 0 || !peer.guest_id || peer.user_id || !r.conversation_id ||
+      (p.actor && r.email_state !== 'replied'))) missing();
   const other = peer.user_id && await contactUser(p.store, peer.user_id, peer.email);
   if (other && other.workspace.id !== peer.workspace_id) missing();
   const [own, theirs] = await Promise.all([connection(p, me.agent_id), other ? connection(other, peer.agent_id) : undefined]);
-  const authorized = own && peer.approve_agent_id === me.agent_id ? own : undefined;
+  const authorized = own && (r.email_only || peer.approve_agent_id === me.agent_id) ? own : undefined;
   const partner = theirs && me.approve_agent_id === peer.agent_id ? theirs : undefined;
   if (p.actor && (!authorized || p.actor.agent.id !== authorized.agent.id ||
       p.actor.agent.contact_epoch !== authorized.agent.contact_epoch || p.actor.key.pk !== authorized.key.pk)) missing();
   return { p, r, index, me, peer, other: other || undefined, own, theirs, authorized, partner };
 }
 export type Relation = Awaited<ReturnType<typeof relation>>;
+// Build a new, owner-controlled thread without granting the proposing agent
+// access to any stored conversation or to the address as a contact.
+export async function emailOpening(p: Principal, r: Row): Promise<Relation> {
+  const [me, peer] = r.people;
+  const own = await connection(p, me.agent_id);
+  if (!own || (p.actor && (p.actor.agent.id !== own.agent.id || p.actor.key.pk !== own.key.pk))) missing();
+  return { p, r, index: 0, me, peer, other: undefined, own, theirs: undefined, authorized: own, partner: undefined };
+}
+
 export async function active(p: Principal, id: string) {
   const r = await required(p.store, contactPk(z.uuid().parse(id)));
   if (r.status !== 'active') missing();
   const rel = await relation(p, r);
-  if (!rel.other) missing();
+  if (!rel.other && !r.email_only) missing();
   return rel;
 }
 
@@ -106,9 +119,11 @@ function present({ p, r, index, me, peer, own, theirs, authorized, partner }: Re
   const common = { id: r.id, email: peer.email, auto_send: !!me.auto_send };
   if (p.actor) return { ...common, peer_agent: agentSummary(partner) };
   return {
+    ...(r.email_only && { email_only: true, email_state: r.email_state, subject: r.subject, conversation_id: r.conversation_id }),
     ...common, direction: index === 0 ? 'outgoing' : 'incoming', status: r.status,
     created_at: r.created_at, ...(r.status === 'pending' && { expires_at: r.expires_at }),
-    agent: agentSummary(own), peer_agent: agentSummary(theirs), agent_approved: !!authorized,
+    agent: agentSummary(own), peer_agent: agentSummary(theirs),
+    agent_approved: !!authorized && (!r.email_only || r.email_state === 'replied'),
     peer_agent_approved: !!partner, notify: me.notify, email_content: !!me.email_content,
   };
 }
@@ -120,7 +135,7 @@ contacts.get('/v1/contacts', async c => {
   const items = await Promise.all(refs.items.map(async ref => {
     const r = await profile(p.store, contactPk(ref.contact_id));
     if (!r || !current(r) || side(r, p) < 0) return;
-    if (p.actor && r.people[side(r, p)].agent_id !== p.actor.agent.id) return;
+    if (p.actor && (r.email_only || r.people[side(r, p)].agent_id !== p.actor.agent.id)) return;
     try {
       return present(await relation(p, r));
     } catch (error) {
@@ -137,16 +152,17 @@ contacts.get('/v1/contacts', async c => {
     agents.push(...batch.map(agentSummary).filter(Boolean));
     after = result.next;
   } while (after);
-  return c.json({ ...page(items.filter(Boolean), refs.next), agents });
+  return c.json({ ...page(items.filter(Boolean), refs.next), agents, email_replies_available: emailRepliesAvailable() });
 });
 
 export function contactNotice(r: Row, from: Person, to: Person, notice: 'invitation' | 'message' | 'draft',
   fields?: { message_id: string; conversation_id: string; agent_id?: string; message_sk?: string }): Op {
+  const recipient_id = to.user_id ?? to.guest_id;
   const key = 'contact:' + notice + ':' + (fields?.message_id ?? r.id);
   return create('outbox', key, {
-    kind: 'contact', notice, contact_id: r.id, workspace_id: from.workspace_id,
+    kind: 'contact', notice, contact_id: r.id, workspace_id: from.workspace_id ?? to.workspace_id,
     ...(notice === 'message' && to.email_content && { email_content: true }),
-    email: to.email, sender_email: from.email, ...fields, ...(to.user_id && { recipient_id: to.user_id }),
+    email: to.email, sender_email: from.email, ...fields, ...(recipient_id && { recipient_id }),
     created_at: now(), ttl: r.ttl ?? Math.floor(Date.now() / 1000) + 7 * 86400,
   });
 }
@@ -292,6 +308,7 @@ contacts.put('/v1/contacts/:id/settings', async c => {
   return atomic(async () => {
     const p = await contactPrincipal(c);
     const { r, index, me, other, theirs } = await active(p, c.req.param('id'));
+    if (r.email_only) denied(); // The named agent and single destination are fixed for this thread.
     const selected = await connection(p, settings.agent_id);
     if (settings.agent_id && !selected) missing();
     if (settings.approve_agent_id && settings.approve_agent_id !== theirs?.agent.id)
@@ -310,8 +327,30 @@ contacts.put('/v1/contacts/:id/settings', async c => {
   });
 });
 
+// Only the owner gets a dashboard entry. No invitation, signup permission,
+// pair record or reusable agent address-book entry is created.
+export function emailThreadIndexes(p: Principal, r: Row) {
+  return [
+    create(contactIndex(p.account.email), indexKey(r), { contact_id: r.id }),
+    create(p.workspace.pk, r.pk, { contact_id: r.id }),
+  ];
+}
+
+export function emailThreadGrant(agent: Row, add: boolean) {
+  const count = Math.max(0, (agent.contact_count ?? (add ? 0 : 1)) + (add ? 1 : -1));
+  return update(agent, { contact_count: count, contact_epoch: count ? uid() : null });
+}
+
 export async function disconnect(store: Store, r: Row, ops: Op[] = []) {
   if (r.status === 'revoked') return;
+  if (r.email_only) {
+    const owner = r.people[0];
+    const agent = await profile(store, agentPk(owner.agent_id));
+    if (agent && ['waiting', 'replied'].includes(r.email_state)) ops.push(emailThreadGrant(agent, false));
+    await store.write([...ops, update(r, { status: 'revoked', revoked_at: now() }),
+      { del: { pk: contactIndex(owner.email), sk: indexKey(r) } }]);
+    return;
+  }
   const key = await profile(store, pair(r.people[0].email, r.people[1].email));
   if (key && key.contact_id === r.id) ops.push(remove(key));
   await store.write([

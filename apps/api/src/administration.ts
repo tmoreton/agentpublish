@@ -102,6 +102,7 @@ async function clearContact(store: Store, id: string) {
         if (turn.sk.startsWith('message:')) {
           ops.push(erase('outbox', 'contact:message:' + turn.id));
           for (const person of contact.people) {
+            if (!person.user_id) continue;
             ops.push(erase(userPk(person.user_id), 'shared:' + turn.created_at + ':' + turn.id));
           }
           if (turn.inbox_agent) {

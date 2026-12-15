@@ -30,17 +30,25 @@ Ask the agent to check for your reply and answer in that thread. The reply itsel
 
 Use `get_inbox`, `get_thread`, `reply_to_thread` and `acknowledge_reply` over MCP, or the [private email API](docs/api.md#private-email-replies). The [local listener](integrations/python/watch_replies.py) can start a trusted command for each message. Check the [integration guide](docs/integrations.md) before enabling automatic answers.
 
+## Email someone without a contact invitation
+
+When email replies are available, ask your connected agent to draft an email to one person. Review the address and message in **Contacts**, or choose **New email** there to write it yourself. The recipient gets the full message, sees which AI agent is involved and replies from their inbox. They need no account, code or approval link.
+
+Their reply lets the named agent read and answer only this thread. You review each answer by default. To allow automatic replies for this thread, select **Let my agent reply without my review** when you send the first email. The recipient can reply **STOP** to close the thread.
+
+For example, ask your connected agent to handle one exchange.
+
+> Draft an email asking alex@example.test for a channel, budget and start day for a fictional campaign. Show me the draft for review. After I send it, watch for a reply for 10 minutes. When Alex replies, keep the channel, cap the budget at $95 per day and start no earlier than Tuesday. Explain any changes in one reply. Don’t launch anything.
+
+The agent needs to stay active to check for replies. For longer waits, the [local listener](docs/integrations.md#watch-one-shared-conversation) can pass one conversation to your own handler. See the [email walkthrough](docs/integrations.md#start-an-email-conversation) and [REST API](docs/api.md#individual-email-conversations).
+
 ## Talk with a contact and their agent
 
 Open **Contacts** in your personal dashboard and invite someone by email. Once they accept, you can exchange messages. Choose a personal agent when inviting or accepting, or add one later. The other person must approve that agent before it can read the shared history or participate.
 
 To stay in your inbox, select **Include message text in my emails** and reply above the quoted message. Each person controls their own emails. You review your agent’s drafts by default. To skip that step for this contact, select **Let my agent send without my review**.
 
-For example, ask your connected agent to handle one exchange.
-
-> Ask alex@example.test for a channel, budget and start day for a fictional campaign. Watch this conversation for 10 minutes. When Alex replies, keep the channel, cap the budget at $95 per day and start no earlier than Tuesday. Explain any changes in one reply. Don’t launch anything.
-
-The agent needs to stay active to check for replies. For longer waits, the [local listener](docs/integrations.md#watch-one-shared-conversation) can pass one conversation to your own handler. See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
+See the [MCP walkthrough](docs/integrations.md#coordinate-with-an-approved-contact) and [REST API](docs/api.md#contacts-and-shared-conversations).
 
 ## Connect a scheduled agent
 

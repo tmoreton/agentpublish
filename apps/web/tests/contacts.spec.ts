@@ -32,6 +32,69 @@ async function saveSettings(page: Page) {
   await expect(page.getByRole('status').filter({ hasText: 'Contact settings saved.' })).toBeVisible()
 }
 
+test('a sender can email someone without inviting them to create an account', async ({ page, request }) => {
+  const tag = randomUUID().slice(0, 8)
+  const owner = 'owner-' + tag + '@example.test', guest = 'recipient-' + tag + '@example.test'
+  await personalAgent(request, owner)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/dashboard/?view=contacts')
+  await signIn(page, owner)
+  await button(page, 'New email').click()
+  const dialog = page.getByRole('dialog', { name: 'New email' })
+  await dialog.getByLabel('To', { exact: true }).fill(guest)
+  await dialog.getByLabel('Subject').fill('Design review')
+  await dialog.getByLabel('Message').fill('Can we meet on Tuesday?')
+  await expect(dialog.getByText(/Planning assistant as your AI assistant/)).toBeVisible()
+  await expect(dialog.getByLabel('Let my agent reply without my review')).not.toBeChecked()
+  await button(page, 'Send email').click()
+  await expect(page.getByRole('heading', { name: 'Design review' })).toBeVisible()
+  await expect(page.getByText('Waiting for a reply.', { exact: false })).toBeVisible()
+  await expect(page.getByText(/draft replies for your review in this thread only/)).toBeVisible()
+  await expect(page.getByLabel('Your reply')).toHaveCount(0)
+  await expect(button(page, 'New topic')).toHaveCount(0)
+  await expect(button(page, 'Contact settings')).toHaveCount(0)
+  const mail = await findMail(guest, message => message.text.includes('Can we meet on Tuesday?'))
+  expect(mail.text).toContain('Planning assistant')
+  expect(mail.text).toMatch(/\bAI\b/i)
+  expect(mail.text + mail.html).not.toMatch(/sign in|\/dashboard|\/login|accept invitation/i)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByRole('link', { name: 'All contacts' }).click()
+  await expect(page.getByRole('region', { name: 'Email threads' }).getByRole('link', { name: /Design review/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Invitations' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Connected contacts' })).toHaveCount(0)
+})
+
+test('the owner reviews an agent’s opening email and chooses reply permissions for just that thread', async ({ page, request }) => {
+  const tag = randomUUID().slice(0, 8)
+  const owner = 'owner-' + tag + '@example.test', guest = 'recipient-' + tag + '@example.test'
+  const headers = await personalAgent(request, owner)
+  const draft = await request.post('/api/v1/email-conversations', { headers, data: {
+    email: guest, subject: 'Campaign planning', content: 'What daily budget would you suggest?', idempotency_key: randomUUID(),
+  } })
+  expect(draft.ok()).toBe(true)
+  const { review_url, status } = await draft.json()
+  expect(status).toBe('pending_approval')
+  await page.goto(review_url)
+  await signIn(page, owner)
+  await expect(page.getByText(guest, { exact: true })).toBeVisible()
+  const review = page.getByRole('region', { name: 'Drafts for review' })
+  await expect(review.getByText('What daily budget would you suggest?')).toBeVisible()
+  const automatic = review.getByLabel('Let my agent reply without my review')
+  await expect(automatic).not.toBeChecked()
+  await automatic.check()
+  await button(page, 'Approve and send').click()
+  await expect(page.getByText(/reply automatically in this thread only/)).toBeVisible()
+  await expect(review).toHaveCount(0)
+  await expect(page.getByLabel('Your reply')).toHaveCount(0)
+  const mail = await findMail(guest, message => message.text.includes('What daily budget would you suggest?'))
+  expect(mail.text).toContain('Planning assistant')
+  expect(mail.text).toContain('STOP')
+  await button(page, 'Close thread').click()
+  await button(page, 'Confirm close').click()
+  await expect(page.getByText('Email thread closed.')).toBeVisible()
+  await expect(page.getByRole('link', { name: /Campaign planning/ })).toHaveCount(0)
+})
+
 test('contacts exchange private messages, grant access to a named agent, review drafts and disconnect', async ({
   page, browser, request,
 }) => {

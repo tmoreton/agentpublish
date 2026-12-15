@@ -177,7 +177,7 @@ oauth.get('/oauth/authorize', async (c) => {
             Allow <strong>${q.client_id}</strong> at
             ${new URL(q.redirect_uri).origin} to use this agent’s channels and
             permissions for one hour. If enabled, this includes reading shared conversation history and messaging approved contacts.
-            ${emailRepliesAvailable() ? 'If your key has access to email replies, this client can read and answer them.' : ''}
+            ${emailRepliesAvailable() ? 'A personal agent can propose an email for your review. If your key has access to email replies, this client can read and answer them.' : ''}
           </p>
           <form method="post">
             <input type="hidden" name="consent" value="${nonce}" /><label

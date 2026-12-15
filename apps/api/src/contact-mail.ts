@@ -12,7 +12,8 @@ type Participant = Relation['me'];
 
 function recipient(contact: Row, email: string, userId: string) {
   if (contact.status !== 'active' || contact.people.length !== 2 || !userId) return;
-  return (contact.people as Participant[]).find(p => p.user_id === userId && p.email === email && p.notify);
+  return (contact.people as Participant[]).find(p => p.email === email && p.notify &&
+    (p.user_id === userId || (contact.email_only && p.guest_id === userId)));
 }
 
 // Resolve the destination from the current contact before spending any quota.
@@ -40,20 +41,23 @@ export async function contactMail(store: Store, event: Row, time: number): Promi
     });
   }
   const target = recipient(contact, event.email, event.recipient_id);
-  const source = people.find(p =>
-    p.email === event.sender_email && p.workspace_id === event.workspace_id);
-  if (!source?.user_id || !target || !event.message_id || !event.conversation_id) return;
+  const source = people.find(p => p.email === event.sender_email && (p.workspace_id === event.workspace_id ||
+    (contact.email_only && p.guest_id && inviter.workspace_id === event.workspace_id)));
+  if (!source || !target || !event.message_id || !event.conversation_id) return;
+  const principal = contact.email_only ? inviter : source;
+  if (!principal.user_id || (contact.email_only && contact.conversation_id !== event.conversation_id)) return;
   // Reuse the live permissions check. A selected but disconnected agent can
   // no longer receive the message on the other person's behalf.
   let access: Relation;
   try {
-    access = await relation(await contactUser(store, source.user_id, source.email), contact);
+    access = await relation(await contactUser(store, principal.user_id, principal.email), contact);
   } catch (error) {
     if (error instanceof DomainError && error.status === 404) return;
     throw error;
   }
-  if (!access.other || (event.agent_id && access.authorized?.agent.id !== event.agent_id) ||
-      (await profile(store, 'email:' + hash(event.email)))?.user_id !== target.user_id) return;
+  if ((contact.email_only ? !access.authorized : !access.other) ||
+      (event.agent_id && access.authorized?.agent.id !== event.agent_id)) return;
+  if (!target.guest_id && (await profile(store, 'email:' + hash(event.email)))?.user_id !== target.user_id) return;
   if (event.notice === 'draft') {
     if (!event.agent_id || source.user_id !== target.user_id) return;
     const draft = await store.get(contact.pk, 'draft:' + event.message_id);
@@ -68,11 +72,16 @@ export async function contactMail(store: Store, event: Row, time: number): Promi
   }
   if (event.notice !== 'message' || source.user_id === target.user_id || (event.agent_id && access.partner)) return;
   url.searchParams.set('conversation', event.conversation_id);
-  const replies = emailRepliesAvailable();
+  // In a guest thread the owner receives a dashboard notification. Only the
+  // addressed guest can activate the email route by replying to a real send.
+  const replies = emailRepliesAvailable() && (!contact.email_only || !!target.guest_id);
   const pk = 'conversation:' + event.conversation_id;
-  const route = replies ? await store.get(pk, 'mail:' + target.user_id) : undefined;
+  const route = replies ? await store.get(pk, 'mail:' + (target.guest_id ?? target.user_id)) : undefined;
   const thread = route && route.contact_id === contact.id && route.recipient_hash === hash(target.email) &&
     route.ttl * 1000 > time ? route.thread as ThreadHeaders : undefined;
+  if (target.guest_id && (!contact.email_only || !replies || !event.email_content || !target.email_content ||
+      !event.message_sk?.startsWith('message:') || (contact.email_state !== 'waiting' &&
+        (contact.email_state !== 'replied' || !thread)))) return;
   const note = replies
     ? 'Reply to this email to share your text with both participants and the agents connected to this conversation.'
     : undefined;
@@ -88,6 +97,18 @@ export async function contactMail(store: Store, event: Row, time: number): Promi
         message.agent_id !== event.agent_id || message.author !== (event.agent_id ? 'agent' : 'human')) return;
     const by = event.agent_id ? message.agent_name + ' on behalf of ' + source.email : source.email;
     const body = '<div style="white-space:pre-wrap;overflow-wrap:anywhere">' + escapeEmailHtml(message.content) + '</div>';
+    if (target.guest_id) {
+      const agent = access.authorized!.agent.name;
+      const sender = event.agent_id ? agent + ' (AI assistant) on behalf of ' + source.email : source.email;
+      const disclosure = 'Reply to share your message with ' + source.email + ' and their AI assistant, ' +
+        agent + '. Your reply lets the assistant read and answer this thread only. Reply STOP to close it.';
+      return {
+        subject: subject(topic.subject),
+        text: [sender, message.content, disclosure].join('\n\n'),
+        html: emailFrame(topic.subject, sender, body, escapeEmailHtml(disclosure)),
+        ...routing,
+      };
+    }
     const link = emailLink('Open conversation', url.href);
     return {
       subject: subject('[AgentPublish] ' + topic.subject),
@@ -159,17 +180,26 @@ export async function contactReplyTarget(
     }
     if (!sent || sent.kind !== 'contact' || sent.ttl * 1000 <= Date.now() ||
         (sent.bound && sent.bound !== conversation) || sent.recipient_hash !== hash(reply.from)) return;
-    const [contact, blocked, binding] = await Promise.all([
+    const [contact, blocked] = await Promise.all([
       profile(store, contactPk(sent.contact_id)), profile(store, suppressKey(reply.from)),
-      profile(store, 'email:' + sent.recipient_hash),
     ]);
-    if (blocked || !binding || binding.user_id !== sent.recipient_id ||
-        !contact || !recipient(contact, reply.from, sent.recipient_id)) return;
+    if (blocked || !contact || contact.id !== sent.contact_id) return;
+    const target = recipient(contact, reply.from, sent.recipient_id);
+    if (!target) return;
+    const guards = [guard(contact)];
+    if (contact.email_only) {
+      if (!target.guest_id || contact.conversation_id !== sent.conversation_id ||
+          !['waiting', 'replied'].includes(contact.email_state)) return;
+    } else {
+      const binding = await profile(store, 'email:' + sent.recipient_hash);
+      if (!binding || binding.user_id !== sent.recipient_id) return;
+      guards.push(guard(binding));
+    }
     if (!sent.bound || !bound) {
       const mapping = { kind: 'contact', delivery: sent.pk, reference, ttl: sent.ttl, identity: routeIdentity(sent) };
       const op = !bound ? create(conversation, 'meta', mapping)
         : sent.ttl > bound.ttl ? update(bound, mapping) : guard(bound);
-      await store.write([guard(contact), guard(binding), update(sent, { bound: conversation }), op]);
+      await store.write([...guards, update(sent, { bound: conversation }), op]);
     }
     const references = [reference, reply.messageId].filter(Boolean).join(' ');
     return {

@@ -158,6 +158,7 @@ test('agent instructions pair contact tools with public REST operations', async 
   const instructions = await agent().text()
   const spec = await openapi().json()
   for (const [tool, method, path] of [
+    ['start_email_conversation', 'POST', '/v1/email-conversations'],
     ['list_contacts', 'GET', '/v1/contacts'],
     ['send_message', 'POST', '/v1/conversations'],
     ['get_messages', 'GET', '/v1/messages'],
@@ -171,6 +172,7 @@ test('agent instructions pair contact tools with public REST operations', async 
     assert.ok(spec.paths[path][method.toLowerCase()], path)
   }
   assert.equal(spec.paths['/v1/contacts'].post, undefined, 'only people can invite contacts')
+  assert.ok(instructions.includes('review_url'))
   assert.ok(instructions.includes('contacts:communicate'))
   assert.ok(instructions.includes('in_reply_to'))
   assert.ok(instructions.includes('pending_approval'))

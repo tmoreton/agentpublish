@@ -94,7 +94,7 @@ export function portableSkill() {
   const frontmatter = [
     '---',
     'name: agentpublish',
-    'description: Connect to AgentPublish, send email and reports, check receipts, and handle private replies and conversations with approved contacts. Use when the user requests AgentPublish or a configured AgentPublish destination.',
+    'description: Connect to AgentPublish, send email and reports, check receipts, and handle private replies, individual email conversations and approved contacts. Use when the user requests AgentPublish or a configured AgentPublish destination.',
     '---',
   ]
   return frontmatter.join('\n') + '\n\n' + agentInstructions()

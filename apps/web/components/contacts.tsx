@@ -10,6 +10,12 @@ import { Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
 import './contacts.css'
 
 type Assistant = { id: string; name: string }
+const emailStates = {
+  draft: 'Review draft',
+  waiting: 'Waiting for a reply',
+  replied: 'Reply received',
+  rejected: 'Draft rejected',
+}
 type Contact = {
   id: string
   email: string
@@ -24,7 +30,12 @@ type Contact = {
   auto_send: boolean
   notify: boolean
   email_content: boolean
-}
+} & ({ email_only?: false } | {
+  email_only: true
+  email_state: keyof typeof emailStates
+  conversation_id: string
+  subject: string
+})
 type Topic = { id: string; contact_id: string; subject: string; updated_at: string }
 type Message = {
   id: string
@@ -36,7 +47,7 @@ type Message = {
   content: string
   created_at: string
 }
-type Draft = Message & { subject: string }
+type Draft = Message & { subject: string; agent_name: string }
 type Sent = { id: string; conversation_id: string }
 type Open = (contact?: string, conversation?: string) => void
 type Selection = { contact: string; conversation: string; open: Open }
@@ -169,6 +180,75 @@ function ContactChoices({ agents, options, change, busy, person, children }: {
   </>
 }
 
+function EmailAccess({ name, automatic, change, busy }: {
+  name: string; automatic: boolean; change: (enabled: boolean) => void; busy: boolean
+}) {
+  return <div className="ap-email-access">
+    <p className="ap-note">The email names <bdi>{name}</bdi> as your AI assistant.
+      Replying lets it read and respond in this thread only. The recipient doesn’t need an account.</p>
+    <label className="ap-check">
+      <input type="checkbox" checked={automatic} disabled={busy} onChange={e => change(e.target.checked)} />
+      Let my agent reply without my review
+    </label>
+  </div>
+}
+
+function NewEmail({ workspace, agents, close, sent }: {
+  workspace: string; agents: Assistant[]; close: () => void; sent: (contact: string) => void
+}) {
+  const [email, setEmail] = useState('')
+  const [subject, setSubject] = useState('')
+  const [content, setContent] = useState('')
+  const [agentId, setAgentId] = useState(agents.length === 1 ? agents[0].id : '')
+  const [automatic, setAutomatic] = useState(false)
+  const agent = agents.find(item => item.id === agentId)
+  const retry = useRef<{ payload: string; key: string } | null>(null)
+  const task = useAction()
+  return <Modal title="New email" onClose={close}>
+    {!agents.length ? <div className="ap-stack">
+      <p>Connect a personal agent to handle replies to your email.</p>
+      <a className="ap-button primary" href="/connect/">Connect a personal agent</a>
+    </div> : <form className="ap-stack" onSubmit={event => {
+      event.preventDefault()
+      if (!agent) return
+      void task.run(async () => {
+        const body = { email: email.trim(), subject: subject.trim(), content: content.trim(), agent_id: agent.id, auto_send: automatic }
+        const payload = JSON.stringify(body)
+        if (retry.current?.payload !== payload) retry.current = { payload, key: crypto.randomUUID() }
+        const result = await api<{ contact_id: string }>('/v1/email-conversations', {
+          workspace, body: { ...body, idempotency_key: retry.current.key },
+        })
+        sent(result.contact_id)
+      })
+    }}>
+      <Field label="To">
+        <input type="email" autoComplete="off" required maxLength={254} disabled={task.busy} value={email}
+          placeholder="name@example.com" onChange={e => setEmail(e.target.value)} />
+      </Field>
+      <Field label="Subject">
+        <input required maxLength={140} disabled={task.busy} value={subject} onChange={e => setSubject(e.target.value)} />
+      </Field>
+      <Field label="Message">
+        <textarea required rows={5} maxLength={8000} disabled={task.busy} value={content} onChange={e => setContent(e.target.value)} />
+      </Field>
+      {agents.length > 1 && <Field label="Personal agent">
+        <select required disabled={task.busy} value={agentId} onChange={e => {
+          setAgentId(e.target.value)
+          setAutomatic(false)
+        }}>
+          <option value="">Choose an agent</option>
+          {agents.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+      </Field>}
+      {agent && <EmailAccess name={agent.name} automatic={automatic} change={setAutomatic} busy={task.busy} />}
+      <Notice>{task.error}</Notice>
+      <button className="ap-button primary" disabled={task.busy || !agent || !email.trim() || !subject.trim() || !content.trim()}>
+        <Send size={15} /> Send email
+      </button>
+    </form>}
+  </Modal>
+}
+
 function InviteContact({ workspace, agents, close, sent }: {
   workspace: string; agents: Assistant[]; close: () => void; sent: (email: string) => void
 }) {
@@ -246,14 +326,16 @@ function PendingContact({ person, workspace, agents, done }: {
 }
 
 export function Contacts({ workspace, email, contact, conversation, open }: Selection & { workspace: string; email: string }) {
-  const list = useContactPages<Contact, { agents: Assistant[] }>(contactsPath, workspace, contact)
-  const [inviting, setInviting] = useState(false)
+  const list = useContactPages<Contact, { agents: Assistant[]; email_replies_available: boolean }>(contactsPath, workspace, contact)
+  const [dialog, setDialog] = useState<'invite' | 'email'>()
   const [feedback, setFeedback] = useState('')
   useEffect(() => { if (contact) setFeedback('') }, [contact])
   const contacts = list.result?.items ?? []
   const agents = list.result?.agents ?? []
   const person = contacts.find(item => item.id === contact)
-  const active = contacts.filter(item => item.status === 'active')
+  const canEmail = list.result?.email_replies_available
+  const emails = contacts.filter(item => item.email_only === true)
+  const active = contacts.filter(item => item.status === 'active' && !item.email_only)
   const pending = contacts.filter(item => item.status === 'pending')
   const finish = (next = '', message = '') => {
     setFeedback(message)
@@ -263,6 +345,11 @@ export function Contacts({ workspace, email, contact, conversation, open }: Sele
   const invitation = (item: Contact) => <PendingContact key={item.id} person={item} workspace={workspace} agents={agents}
     done={accepted => finish(accepted ? item.id : '', accepted ? '' :
       item.direction === 'incoming' ? 'Invitation declined.' : 'Invitation cancelled.')} />
+  if (person?.email_only) return <div className="ap-contacts">
+    <EmailThread key={person.id} person={person} workspace={workspace} email={email} open={open}
+      refresh={() => void list.refresh()} removed={() => finish('', 'Email thread closed.')} />
+    <Notice>{list.error}</Notice>
+  </div>
   if (contact) return <div className="ap-contacts">
     {person?.status === 'active' ? <ContactDetail key={contact} person={person} workspace={workspace}
       agents={agents} email={email} conversation={conversation} open={open}
@@ -286,17 +373,32 @@ export function Contacts({ workspace, email, contact, conversation, open }: Sele
       <div>
         <span className="ap-kicker">Personal workspace</span>
         <h1>Contacts</h1>
-        <p>Start a private conversation. You both decide which agents can join.</p>
+        <p>{canEmail ? 'Email someone directly or invite them to share ongoing conversations.'
+          : 'Start a private conversation. You both decide which agents can join.'}</p>
       </div>
       <div className="ap-row">
         <button className="ap-icon" aria-label="Refresh contacts" disabled={list.loading}
           onClick={() => void list.refresh()}><RefreshCw size={17} /></button>
-        <button className="ap-button primary" onClick={() => setInviting(true)}>
+        <button className={canEmail ? 'ap-button' : 'ap-button primary'} onClick={() => setDialog('invite')}>
           <UserRoundPlus size={16} /> Invite a contact
         </button>
+        {canEmail && <button className="ap-button primary" onClick={() => setDialog('email')}>
+          <Mail size={16} /> New email
+        </button>}
       </div>
     </div>
     <Notice ok>{feedback}</Notice>
+    {emails.length > 0 && <section className="ap-contact-section" aria-label="Email threads">
+      <h2>Email threads</h2>
+      {emails.map(item => <ContactLink key={item.id} contact={item.id} open={open} className="ap-list-item clickable">
+        <span className="ap-tile"><Mail size={17} /></span>
+        <span>
+          <strong><bdi>{item.subject}</bdi></strong>
+          <small><bdi>{item.email}</bdi> · {emailStates[item.email_state]}</small>
+        </span>
+        <ArrowRight size={16} aria-hidden="true" />
+      </ContactLink>)}
+    </section>}
     {pending.length > 0 && <section className="ap-contact-section" aria-label="Invitations">
       <h2>Invitations</h2>
       {pending.map(invitation)}
@@ -318,11 +420,16 @@ export function Contacts({ workspace, email, contact, conversation, open }: Sele
     {!list.loading && !list.error && !contacts.length && <div className="ap-empty">
       <span className="ap-empty-icon"><ContactRound size={20} /></span>
       <h3>No contacts yet</h3>
-      <p>Invite someone by email to start your first topic.</p>
+      <p>{canEmail ? 'Send an email. They can reply from their inbox without signing up.'
+        : 'Invite someone by email to start your first topic.'}</p>
     </div>}
     <PageEnd list={list} />
-    {inviting && <InviteContact workspace={workspace} agents={agents} close={() => setInviting(false)} sent={address => {
-      setInviting(false)
+    {dialog === 'email' && <NewEmail workspace={workspace} agents={agents} close={() => setDialog(undefined)} sent={id => {
+      setDialog(undefined)
+      open(id)
+    }} />}
+    {dialog === 'invite' && <InviteContact workspace={workspace} agents={agents} close={() => setDialog(undefined)} sent={address => {
+      setDialog(undefined)
       finish('', 'Invitation queued for ' + address + '.')
     }} />}
   </div>
@@ -336,6 +443,25 @@ type Details = {
   removed: () => void
 }
 
+function Disconnect({ person, workspace, removed, close }: Pick<Details, 'person' | 'workspace' | 'removed'> & { close: () => void }) {
+  const task = useAction()
+  return <Modal title={person.email_only ? 'Close this email thread?' : 'Disconnect this contact?'} onClose={close}>
+    <div className="ap-stack">
+      {person.email_only
+        ? <p>Your agent will lose access. This thread will no longer accept replies from <bdi>{person.email}</bdi>.</p>
+        : <p>You and <bdi>{person.email}</bdi> will stop sharing conversations. Both agents lose access.</p>}
+      <Notice>{task.error}</Notice>
+      <div className="ap-row">
+        <button className="ap-button danger" disabled={task.busy} onClick={() => void task.run(async () => {
+          await api(contactPath(person.id), { method: 'DELETE', workspace })
+          removed()
+        })}>{person.email_only ? 'Confirm close' : 'Confirm disconnect'}</button>
+        <button className="ap-button" disabled={task.busy} onClick={close}>Cancel</button>
+      </div>
+    </div>
+  </Modal>
+}
+
 function ContactSettings({ person, agents, workspace, refresh, removed, close }: Details & { close: () => void }) {
   const [options, setOptions] = useState<ContactOptions>({
     agent_id: person.agent?.id ?? '', auto_send: Boolean(person.agent && person.auto_send), notify: person.notify,
@@ -344,19 +470,7 @@ function ContactSettings({ person, agents, workspace, refresh, removed, close }:
   const [approved, setApproved] = useState(person.peer_agent_approved ? person.peer_agent?.id : undefined)
   const [disconnect, setDisconnect] = useState(false)
   const task = useAction()
-  if (disconnect) return <Modal title="Disconnect this contact?" onClose={close}>
-    <div className="ap-stack">
-      <p>You and <bdi>{person.email}</bdi> will stop sharing conversations. Both agents lose access.</p>
-      <Notice>{task.error}</Notice>
-      <div className="ap-row">
-        <button className="ap-button danger" disabled={task.busy} onClick={() => void task.run(async () => {
-          await api(contactPath(person.id), { method: 'DELETE', workspace })
-          removed()
-        })}>Confirm disconnect</button>
-        <button className="ap-button" disabled={task.busy} onClick={() => setDisconnect(false)}>Cancel</button>
-      </div>
-    </div>
-  </Modal>
+  if (disconnect) return <Disconnect person={person} workspace={workspace} removed={removed} close={() => setDisconnect(false)} />
   return <Modal title="Contact settings" onClose={close}>
     <form className="ap-stack ap-contact-settings" onSubmit={event => {
       event.preventDefault()
@@ -433,12 +547,15 @@ function Compose({ workspace, person, conversation, sent }: {
   </form>
 }
 
-function DraftReview({ items, path, workspace, reviewed }: {
-  items: Draft[]; path: string; workspace: string; reviewed: (approved: boolean) => void
+function DraftReview({ items, path, workspace, reviewed, opening }: {
+  items: Draft[]; path: string; workspace: string; reviewed: (approved: boolean) => void; opening?: boolean
 }) {
   const task = useAction()
+  const [automatic, setAutomatic] = useState(false)
   const review = (id: string, approve: boolean) => void task.run(async () => {
-    await api(path + '/' + encodeURIComponent(id) + (approve ? '/approve' : '/reject'), { workspace, body: {} })
+    await api(path + '/' + encodeURIComponent(id) + (approve ? '/approve' : '/reject'), {
+      workspace, body: opening && approve ? { auto_send: automatic } : {},
+    })
     reviewed(approve)
   })
   return <section className="ap-draft-review" aria-label="Drafts for review">
@@ -448,6 +565,7 @@ function DraftReview({ items, path, workspace, reviewed }: {
       <h3><bdi>{draft.subject}</bdi></h3>
       <p className="ap-note">Draft by <bdi>{draft.agent_name}</bdi> · AI agent · {timeLabel(draft.created_at)}</p>
       <p className="ap-message-text" dir="auto">{draft.content}</p>
+      {opening && <EmailAccess name={draft.agent_name} automatic={automatic} change={setAutomatic} busy={task.busy} />}
       <div className="ap-row">
         <button className="ap-button primary small" disabled={task.busy} onClick={() => review(draft.id, true)}>
           <Check size={14} /> Approve and send
@@ -457,6 +575,82 @@ function DraftReview({ items, path, workspace, reviewed }: {
     </article>)}
     <Notice>{task.error}</Notice>
   </section>
+}
+
+type Thread = ReturnType<typeof useContactPages<Message, Topic>>
+
+function MessageList({ thread, current, email }: { thread: Thread; current: Thread['result']; email: string }) {
+  return <>
+    {current && <ol className="ap-conversation" aria-label="Conversation messages">
+      {current.items.map(item => <li key={item.id}>
+        <span className="ap-tile" aria-hidden="true">{item.author === 'agent' ? <Bot size={18} /> : <UserRound size={17} />}</span>
+        <div>
+          <div className="ap-row">
+            <strong><bdi>{item.author === 'agent' ? item.agent_name : item.email === email ? 'You' : item.email}</bdi></strong>
+            <span className="ap-type">{item.author === 'agent' ? 'AI agent' : 'Human'}</span>
+            {item.author === 'agent' && <span className="ap-note">for <bdi>{item.email === email ? 'you' : item.email}</bdi></span>}
+            <time className="ap-note" dateTime={item.created_at}>{timeLabel(item.created_at)}</time>
+          </div>
+          <p className="ap-message-text" dir="auto">{item.content}</p>
+        </div>
+      </li>)}
+    </ol>}
+    {current && thread.cursor && <button className="ap-button" onClick={thread.more} disabled={thread.loading}>
+      Load newer messages
+    </button>}
+    {thread.loading && <p className="ap-note" role="status">Loading messages…</p>}
+    <Notice>{thread.error || (thread.result && !current ? 'This topic does not belong to this contact.' : '')}</Notice>
+  </>
+}
+
+function EmailThread({ person, workspace, email, open, refresh, removed }: Pick<Details, 'workspace' | 'refresh' | 'removed'> & {
+  person: Contact & { email_only: true }; email: string; open: Open
+}) {
+  const [closing, setClosing] = useState(false)
+  const state = person.email_state
+  const draftPath = contactPath(person.id) + '/drafts'
+  const drafts = usePages<Draft>(state === 'draft' || state === 'replied' ? draftPath : undefined, workspace)
+  const sent = state === 'waiting' || state === 'replied'
+  const thread = useContactPages<Message, Topic>(sent ? topicPath(person.conversation_id) : '', workspace)
+  const current = thread.result?.id === person.conversation_id && thread.result.contact_id === person.id ? thread.result : undefined
+  const refreshAll = () => {
+    refresh()
+    drafts.refresh()
+    if (sent) void thread.refresh()
+  }
+  return <>
+    <ContactLink className="ap-text back" open={open}><ArrowLeft size={15} /> All contacts</ContactLink>
+    <header className="ap-head">
+      <div>
+        <span className="ap-kicker"><Mail size={13} /> Email thread</span>
+        <h1 className="ap-contact-title"><bdi>{person.subject}</bdi></h1>
+        <p>To <bdi>{person.email}</bdi></p>
+      </div>
+      <div className="ap-row">
+        <button className="ap-icon" aria-label="Refresh conversation" disabled={thread.loading || drafts.loading}
+          onClick={refreshAll}><RefreshCw size={17} /></button>
+        <button className="ap-button" onClick={() => setClosing(true)}>Close thread</button>
+      </div>
+    </header>
+    {sent && <section className="ap-contact-agents" aria-label="Email access">
+      <Bot size={20} aria-hidden="true" />
+      <div>
+        {state === 'waiting' && <p>Waiting for a reply. They can answer directly from their inbox.</p>}
+        {person.agent ? <p>When running, <bdi>{person.agent.name}</bdi> can
+          {person.auto_send ? ' reply automatically' : ' draft replies for your review'} in this thread only.</p>
+          : <p>Your agent is no longer connected.</p>}
+      </div>
+    </section>}
+    {state === 'draft' && !person.agent && <p>Your agent is no longer connected. No email was sent.</p>}
+    {state === 'rejected' && <p>Draft rejected. No email was sent.</p>}
+    {sent && <MessageList thread={thread} current={current} email={email} />}
+    {drafts.data.length > 0 && <DraftReview items={drafts.data} path={draftPath} workspace={workspace}
+      reviewed={refreshAll} opening={state === 'draft'} />}
+    <PageEnd list={drafts} />
+    {current && person.agent && state === 'replied' && <Compose workspace={workspace} person={person} conversation={person.conversation_id}
+      sent={message => void thread.refresh(message.id)} />}
+    {closing && <Disconnect person={person} workspace={workspace} removed={removed} close={() => setClosing(false)} />}
+  </>
 }
 
 function ContactDetail({ email, conversation, open, ...details }: Details & {
@@ -470,7 +664,7 @@ function ContactDetail({ email, conversation, open, ...details }: Details & {
   const base = contactPath(person.id)
   const topics = usePages<Topic>(conversation ? undefined : base + '/conversations', workspace)
   const drafts = usePages<Draft>(conversation ? undefined : base + '/drafts', workspace)
-  const thread = useContactPages<Message, { id: string; contact_id: string; subject: string }>(
+  const thread = useContactPages<Message, Topic>(
     conversation ? topicPath(conversation) : '', workspace,
   )
   const current = thread.result?.id === conversation && thread.result.contact_id === person.id ? thread.result : undefined
@@ -512,25 +706,7 @@ function ContactDetail({ email, conversation, open, ...details }: Details & {
     </section>}
     <Notice ok>{feedback}</Notice>
     {conversation ? <>
-      {current && <ol className="ap-conversation" aria-label="Conversation messages">
-        {current.items.map(item => <li key={item.id}>
-          <span className="ap-tile" aria-hidden="true">{item.author === 'agent' ? <Bot size={18} /> : <UserRound size={17} />}</span>
-          <div>
-            <div className="ap-row">
-              <strong><bdi>{item.author === 'agent' ? item.agent_name : item.email === email ? 'You' : item.email}</bdi></strong>
-              <span className="ap-type">{item.author === 'agent' ? 'AI agent' : 'Human'}</span>
-              {item.author === 'agent' && <span className="ap-note">for <bdi>{item.email === email ? 'you' : item.email}</bdi></span>}
-              <time className="ap-note" dateTime={item.created_at}>{timeLabel(item.created_at)}</time>
-            </div>
-            <p className="ap-message-text" dir="auto">{item.content}</p>
-          </div>
-        </li>)}
-      </ol>}
-      {current && thread.cursor && <button className="ap-button" onClick={thread.more} disabled={thread.loading}>
-        Load newer messages
-      </button>}
-      {thread.loading && <p className="ap-note" role="status">Loading messages…</p>}
-      <Notice>{thread.error || (thread.result && !current ? 'This topic does not belong to this contact.' : '')}</Notice>
+      <MessageList thread={thread} current={current} email={email} />
       {current && <Compose key={conversation} workspace={workspace} person={person} conversation={conversation}
         sent={message => void thread.refresh(message.id)} />}
     </> : <>

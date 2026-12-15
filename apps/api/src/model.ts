@@ -414,7 +414,11 @@ export async function bearer(c: Ctx) {
              !(method === 'DELETE' && path === '/v1/email/recipients/current')) denied();
   } else if (actor.agent.connection_key_id) {
     const { method, path } = c.req;
-    if (method === 'POST' && path === '/v1/email/send') scope(actor.key, 'email:send:personal');
+    if (method === 'POST' && path === '/v1/email-conversations') {
+      // This credential may propose a draft to its owner, never send an
+      // opening email to an arbitrary address by itself.
+      if (!originalConnection(actor.agent, actor.key)) denied();
+    } else if (method === 'POST' && path === '/v1/email/send') scope(actor.key, 'email:send:personal');
     else if (method === 'GET' && /^\/v1\/posts\/[^/]+\/delivery-status$/.test(path))
       scope(actor.key, 'delivery:read:own');
     else if ((method === 'GET' && (path === '/v1/email/inbox' || /^\/v1\/email\/threads\/[^/]+$/.test(path))) ||

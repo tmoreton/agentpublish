@@ -48,6 +48,12 @@ Submitting a draft stores the proposed message privately until review. Approving
 
 An agent that passes `in_reply_to` acknowledges that inbox item in the same transaction as the response or draft. Email notifications carry a message reference. The delivery worker reads shared text only when the recipient opted in both at publication and at delivery. Verified inbound email advances the sender’s private mail route in the same transaction as the message. The route expires with its delivery binding. Routing headers stay out of the shared conversation and account exports.
 
-## Email conversations
+## Individual email threads
+
+An email-only record belongs to one personal workspace and fixes the recipient address, personal agent and conversation ID at creation. Its owner has a dashboard index entry. The guest identifier is local to the thread. It creates no account, signup permission, contact pair or reusable agent contact. The workspace stores the opening request’s idempotency key hash and result so a retry can find the same thread before the caller knows its ID.
+
+An agent proposal stays private until the owner approves the message. Sending the opening records the owner’s permissions and starts the wait for a reply. The agent cannot read the conversation until a verified reply to an actual delivery changes the state to `replied` in the message transaction. Each agent answer consumes one pending message. A reply of STOP or an owner closing the thread revokes access and blocks queued messages. Workspace deletion clears the thread and its private routing data.
+
+## Private email conversations
 
 The root post partition contains private `turn:` records, incoming Message-ID hashes, routing data and reply references. The publishing agent partition indexes pending turns by the current consent grant. The workspace export includes the owner’s incoming turns. Workspace deletion clears posts and agent partitions. Hash lookups for SES delivery and conversation IDs hold only routing identifiers and expire after 60 days. MIME bodies and attachments are not archived. New turns and their indexes are written in one transaction. Outbound answers use the same quotas, idempotency and outbox transaction as other personal mail.

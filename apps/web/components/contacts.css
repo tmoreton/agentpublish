@@ -3,6 +3,7 @@
 }
 .ap .ap-contacts .ap-head > .ap-row {
   flex-shrink: 0;
+  max-width: 100%;
 }
 .ap .ap-contacts .ap-head > div:first-child,
 .ap .ap-contact-settings fieldset {
@@ -45,6 +46,13 @@
 }
 .ap .ap-invite-agent .ap-note {
   margin-top: 6px;
+}
+.ap .ap-email-access .ap-check {
+  align-items: baseline;
+  margin: 10px 0 0;
+}
+.ap .ap-draft-review .ap-email-access {
+  margin-block: 16px;
 }
 .ap .ap-contact-settings .ap-note,
 .ap .ap-contact-settings fieldset > .ap-check {
@@ -114,6 +122,7 @@
   font-weight: 400;
 }
 @media (max-width: 580px), (min-width: 761px) and (max-width: 960px) {
+  .ap .ap-contacts .ap-head,
   .ap .ap-contact-request {
     flex-wrap: wrap;
   }
@@ -123,6 +132,9 @@
   }
 }
 @media (max-width: 580px) {
+  .ap .ap-contacts .ap-head .ap-button {
+    padding-inline: 9px;
+  }
   .ap .ap-conversation li {
     gap: 8px;
   }
