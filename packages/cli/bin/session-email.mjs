@@ -32,6 +32,10 @@ function openInbox() {
     CREATE TABLE IF NOT EXISTS chats (
       chat TEXT PRIMARY KEY, owner TEXT NOT NULL, address TEXT UNIQUE NOT NULL, createdAt INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS aliases (
+      chat TEXT PRIMARY KEY REFERENCES chats(chat) ON DELETE CASCADE,
+      address TEXT UNIQUE NOT NULL, enabledAt INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS replies (
       chat TEXT REFERENCES chats(chat) ON DELETE CASCADE,
       id TEXT NOT NULL, thread_id TEXT NOT NULL, sent_id TEXT, PRIMARY KEY (chat, id), UNIQUE (chat, sent_id)
@@ -50,11 +54,22 @@ function connect(db, key, owner, name, existing) {
       throw Error('This chat is already connected. Disconnect before changing its inbox.');
     return existing;
   }
-  const address = prefix + randomBytes(5).toString('hex') + '@gmail.com';
+  // Keep the local part within 64 characters even for long Gmail names.
+  const suffix = randomBytes(Math.min(10, Math.floor((64 - prefix.length) / 2))).toString('hex');
+  const address = prefix + suffix + '@gmail.com';
   // The Gmail connector can timestamp delivery at whole-second resolution.
   const createdAt = Math.floor(Date.now() / 1000) * 1000;
   db.prepare('INSERT INTO chats VALUES (?, ?, ?, ?)').run(key, owner, address, createdAt);
   return { owner, address, createdAt };
+}
+
+// Keep existing 5-byte tags when adding an alias to a paired chat.
+// Forwarding must be configured separately before enabling the candidate.
+function aliasCandidate({ owner, address }) {
+  const tag = /^[a-z0-9.]+\+([a-z][a-z0-9-]{0,15}-(?:[a-f0-9]{10}|(?:[a-f0-9]{2}){7,10}))@gmail\.com$/.exec(address)?.[1];
+  if (!tag || address !== owner.replace('@gmail.com', '+' + tag + '@gmail.com'))
+    throw Error('Invalid session Gmail address.');
+  return tag + '@agentpublish.ai';
 }
 
 async function connectorInput() {
@@ -75,12 +90,8 @@ function action(db, chat, command, id, values, input) {
   if (command === 'connect')
     binding = connect(db, key, values.email?.trim().toLowerCase(), values.name ?? host, binding);
   if (!binding) throw Error('This chat is not connected in this project. Run session-email connect first.');
-  const { owner, address, createdAt } = binding;
+  const { owner, address: gmail_address, createdAt } = binding;
   const pending = db.prepare('SELECT id, thread_id FROM replies WHERE chat=? AND sent_id IS NULL').get(key);
-  if (command === 'connect' || command === 'status') {
-    const query = 'in:sent from:me to:' + address + ' after:' + (Math.floor(createdAt / 1000) - 1);
-    return { status: 'connected', owner, address, query, pending };
-  }
   if (command === 'disconnect') {
     db.prepare('DELETE FROM chats WHERE chat=?').run(key);
     return { status: 'disconnected' };
@@ -89,6 +100,25 @@ function action(db, chat, command, id, values, input) {
     if (!pending || pending.id !== id) throw Error('No matching pending message.');
     db.prepare('DELETE FROM replies WHERE chat=? AND id=? AND sent_id IS NULL').run(key, id);
     return { status: 'released' };
+  }
+  const alias_candidate = aliasCandidate(binding);
+  if (command === 'enable-alias' || command === 'disable-alias') {
+    if (pending) throw Error('Resolve the pending email before changing the forwarding address.');
+    if (command === 'enable-alias') {
+      if (id !== alias_candidate) throw Error('Enable only the exact forwarding address shown by session-email status.');
+      db.prepare('INSERT INTO aliases VALUES (?, ?, ?) ON CONFLICT(chat) DO NOTHING')
+        .run(key, alias_candidate, Math.floor(Date.now() / 1000) * 1000);
+    } else {
+      db.prepare('DELETE FROM aliases WHERE chat=?').run(key);
+    }
+  }
+  const alias = db.prepare('SELECT address, enabledAt FROM aliases WHERE chat=?').get(key);
+  if (alias && alias.address !== alias_candidate) throw Error('Forwarding address does not match this chat.');
+  const address = alias?.address ?? gmail_address;
+  if (['connect', 'status', 'enable-alias', 'disable-alias'].includes(command)) {
+    const recipients = alias ? '{to:' + address + ' to:' + gmail_address + '}' : 'to:' + gmail_address;
+    const query = 'in:sent from:me ' + recipients + ' after:' + (Math.floor(createdAt / 1000) - 1);
+    return { status: 'connected', owner, address, gmail_address, alias_candidate, query, pending };
   }
   if (typeof input?.email !== 'string' || input.email.toLowerCase() !== owner)
     throw Error('The connected Gmail account does not match this chat.');
@@ -111,7 +141,9 @@ function action(db, chat, command, id, values, input) {
     return { message_ids: [...new Set(ids)].filter(id => !known(id)) };
   }
   if (!Array.isArray(input.messages) || input.messages.length > 100) throw Error('Expected up to 100 Gmail messages.');
-  const next = input.messages.map(message => readOwnerMessage(message, binding)).filter(Boolean)
+  const forwarding = alias && { owner, address, createdAt: alias.enabledAt };
+  const next = input.messages.map(message => readOwnerMessage(message, binding) ??
+      (forwarding && readOwnerMessage(message, forwarding))).filter(Boolean)
     .sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id))
     .find(m => !known(m.id));
   if (!next) return { status: 'idle' };
@@ -124,8 +156,8 @@ function action(db, chat, command, id, values, input) {
 
 export async function sessionEmail(command, id, values) {
   const chat = currentChat();
-  if (!['connect', 'status', 'unseen', 'next', 'sent', 'release', 'disconnect'].includes(command))
-    throw Error('Use session-email connect, status, unseen, next, sent, release or disconnect.');
+  if (!['connect', 'status', 'enable-alias', 'disable-alias', 'unseen', 'next', 'sent', 'release', 'disconnect'].includes(command))
+    throw Error('Use session-email connect, status, enable-alias, disable-alias, unseen, next, sent, release or disconnect.');
   const input = ['unseen', 'next', 'sent'].includes(command) ? await connectorInput() : undefined;
   const db = openInbox();
   try {

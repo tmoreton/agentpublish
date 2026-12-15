@@ -1,6 +1,6 @@
 ---
 name: session-email
-description: Pair this local AgentPublish chat with a Gmail plus address, check it for owner questions, send authorized replies in Gmail, or disconnect it. Use for email to a specific coding session. Ordinary AgentPublish delivery and hosted inboxes use the regular agentpublish integration.
+description: Pair a local coding chat with a Gmail plus address or an AgentPublish forwarding alias, check for owner questions, send authorized Gmail answers, or disconnect. Ordinary AgentPublish delivery and hosted inboxes use the regular agentpublish integration.
 ---
 
 # Session email
@@ -12,6 +12,12 @@ Use the connected Gmail tools and Node 24 in this checkout. In the commands belo
 Read the Gmail profile and match its primary address to the requested account. Run `session-email connect --email ADDRESS` only for a requested pairing. Optionally add `--name mini` for an alias label. Return the generated address. Tell the owner to write from the connected account with a subject, or to reply to an answer. Pairing alone starts no schedule and sends nothing.
 
 When asked to schedule checks, use a task **inside this same chat** and project, or Claude Code's `/loop`. Specify the user's cadence, permitted replies and stopping condition. Use the local checkout, with the CLI and Gmail available to the scheduled run. Check once before scheduling. Never create a fresh chat for polling. Report whether a schedule was actually created.
+
+## Use an AgentPublish address
+
+Use `address` from `session-email status` for the active Reply-To. The `alias_candidate` is a suggestion until provisioned. With authorization to manage the domain, verify at the mail provider that this exact alias forwards only to the paired `owner`. Never replace another user's rule or add a catch-all. If confirmed, run `session-email enable-alias ADDRESS` with that candidate in this chat. Verify the new status. Keep the original `gmail_address` as a fallback. Both destinations require mail in the owner's Sent folder. An incoming forwarded copy never establishes ownership.
+
+To revert locally, use `session-email disable-alias`. Disabling or disconnecting locally leaves provider forwarding in place. Tell the owner and handle removal with the provider only if authorized.
 
 ## Check once
 

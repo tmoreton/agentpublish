@@ -67,6 +67,70 @@ test('a Gmail address is stable for one session and project until disconnected',
   assert.notEqual((await run(connect)).address, connected.address);
 });
 
+test('only this session’s AgentPublish alias can be enabled, alongside its Gmail address', async t => {
+  const { run, otherSession } = await fixture(t);
+  const { address, alias_candidate: alias } = await run(connect);
+  const other = await otherSession(connect);
+  assert.equal(alias, address.split('+')[1].replace('@gmail.com', '@agentpublish.ai'));
+  assert.equal((await run(['status'])).alias_candidate, alias);
+  await assert.rejects(run(['enable-alias', other.alias_candidate]));
+  await assert.rejects(run(['enable-alias', alias.replace('@agentpublish.ai', '@example.test')]));
+  assert.equal((await run(['status'])).address, address);
+  await run(['enable-alias', alias]);
+  await run(['enable-alias', alias]);
+  const active = await run(['status']);
+  assert.equal(active.address, alias);
+  assert.equal(active.gmail_address, address);
+  assert.ok(active.query.includes('{to:' + alias + ' to:' + address + '}') ||
+    active.query.includes('{to:' + address + ' to:' + alias + '}'));
+  assert.match(active.query, /\bin:sent\b/);
+  assert.equal((await run(connect)).address, alias);
+  assert.equal((await otherSession(['status'])).address, other.address);
+  const messages = [message(other.alias_candidate), message(alias, 'stranger@example.test'),
+    { ...message(alias), label_ids: ['INBOX'] }].map((item, index) => ({ ...item, id: '19bc12000000001' + index }));
+  assert.equal((await run(['next'], { email, messages })).status, 'idle');
+  assert.equal((await otherSession(['next'], { email, messages: [message(alias)] })).status, 'idle');
+});
+
+test('alias changes preserve handled messages and cannot redirect a pending answer', async t => {
+  const { run } = await fixture(t);
+  const { address, alias_candidate: alias } = await run(connect);
+  const next = (...messages) => run(['next'], { email, messages });
+  const original = message(address);
+  const beforeActivation = { ...message(alias), id: '19bc120000000009', internal_date: String(Date.now() - 2000) };
+  const sent = (item, id) => run(['sent', item.id], { email, id, thread_id: item.thread_id, label_ids: ['SENT'] });
+  assert.equal((await next(original)).reply.reply_to, address);
+  await assert.rejects(run(['enable-alias', alias]));
+  await sent(original, '19bc120000000002');
+  await run(['enable-alias', alias]);
+  assert.equal((await next(original, beforeActivation)).status, 'idle');
+  const direct = { ...message(alias), id: '19bc120000000003', internal_date: String(Math.floor(Date.now() / 1000) * 1000) };
+  await run(['enable-alias', alias]);
+  assert.equal((await next(direct)).reply.reply_to, alias);
+  await assert.rejects(run(['disable-alias']));
+  await sent(direct, '19bc120000000004');
+  const fallback = { ...message(address), id: '19bc120000000005' };
+  assert.equal((await next(fallback)).reply.reply_to, alias);
+  await sent(fallback, '19bc120000000006');
+  await run(['disable-alias']);
+  await run(['disable-alias']);
+  const restored = await run(['status']);
+  assert.equal(restored.address, address);
+  assert.ok(!restored.query.includes(alias));
+  assert.equal((await next(original, fallback, { ...direct, id: '19bc120000000007' })).status, 'idle');
+  assert.equal((await next({ ...fallback, id: '19bc120000000008' })).reply.reply_to, address);
+});
+
+test('a long Gmail name and session name still leave room for a unique address', async t => {
+  const { run } = await fixture(t);
+  const { gmail_address, alias_candidate } = await run([
+    'connect', '--email', 'a'.repeat(32) + '@gmail.com', '--name', 'b'.repeat(16),
+  ]);
+  assert.equal(gmail_address.split('@')[0].length, 64);
+  assert.match(alias_candidate, /^b{16}-[a-f0-9]{14}@agentpublish\.ai$/);
+  assert.equal((await run(['enable-alias', alias_candidate])).address, alias_candidate);
+});
+
 test('requires one valid host session and separates Codex and Claude Code even for the same ID', async t => {
   const { run, session, codex } = await fixture(t);
   const claude = { CLAUDE_SESSION_ID: codex.CODEX_THREAD_ID };
