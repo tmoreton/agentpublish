@@ -1,4 +1,4 @@
-import { interactiveMail } from './checklist-mail.js';
+import { checklistHtml, interactiveMail } from './checklist-mail.js';
 import type { Checklist } from './checklists.js';
 import type { ThreadHeaders } from './email-threads.js';
 import { emailFrame, emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
@@ -63,12 +63,12 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
         if (personal && post.checklist) {
           const tasks = (post.checklist as Checklist).items;
           for (const item of tasks) {
-            sections.push('<p>☐ ' + escape(item.label) + (item.url ? ' · ' + emailLink('Open source', item.url) : '') + '</p>');
+            const label = item.url ? emailLink(item.label, item.url) : escape(item.label);
+            sections.push('<div style="padding:12px 0;border-top:1px solid #000">☐ ' + label + '</div>');
             text.push('☐ ' + item.label + (item.url ? '\n' + item.url : ''));
           }
           const manageTasks = origin() + '/api/v1/posts/' + encodeURIComponent(post.id) + '/checklist';
-          sections.push('<p>' + emailLink('Manage checklist', manageTasks, true) + '</p>',
-            '<p>' + emailLink('Open report', url) + '</p>');
+          sections.push('<p>' + emailLink('Manage checklist', manageTasks, true) + ' &nbsp; ' + emailLink('Open report', url) + '</p>');
           text.push('Manage checklist', manageTasks, 'Open report');
         } else sections.push(`<p style="margin:20px 0 0">${emailLink('Open report', url)}</p>`);
       }
@@ -86,7 +86,9 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
     text: text.filter(Boolean).join('\n\n'),
     ...(personal && token && first.post.checklist && { amp: interactiveMail(first.post, token, origin(),
       origin() + '/api/v1/posts/' + encodeURIComponent(first.post.id) + '/checklist', unsubscribe) }),
-    html: emailFrame(subject, context, sections.join(''), footer),
+    html: personal && first.post.checklist
+      ? checklistHtml(first.post.agent_name, sections.join(''), footer)
+      : emailFrame(subject, context, sections.join(''), footer),
     unsubscribe,
     ...(personal && thread && { thread }),
   };

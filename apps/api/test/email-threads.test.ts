@@ -250,7 +250,18 @@ test('owner checklist shares versioned actions across AMP, signed-in report and 
   assert.match(mail.html!, /Manage checklist/);
   assert.match(mail.html!, /Confirm &lt;date&gt;/);
   assert.match(mail.text, /Confirm <date>/);
-  assert.match(mail.amp!, /<amp-list/);
+  assert.match(mail.amp!, /<amp-list [^>]*layout="container"/);
+  assert.match(mail.amp!, /<div placeholder>.*Confirm &lt;date&gt;/s);
+  assert.match(mail.html!, /<a href="https:\/\/example.test\/source"[^>]*>Confirm &lt;date&gt;<\/a>/);
+  const checkControls = (html: string) => {
+    const row = html.match(/<form\b.*?<\/form>/gs)?.find(form => form.includes('type="checkbox"'));
+    assert.ok(row);
+    assert.match(row, /class="row".*type="checkbox".*name="choice".*>Save<\/button>/s);
+    assert.match(row, /value="tomorrow">Snooze 1 day/);
+    assert.match(row, /value="week">Snooze 7 days/);
+    assert.match(row, /value="dismissed">Dismiss/);
+  };
+  checkControls(mail.amp!);
   const token = mail.amp!.match(/token=([\w-]{43})/)![1];
   assert.ok(!mail.html!.includes(token) && !mail.text.includes(token));
   const raw = rawChecklist(mail, process.env.SES_FROM, email, mailRouting(mail).headers).toString();
@@ -299,6 +310,8 @@ test('owner checklist shares versioned actions across AMP, signed-in report and 
   const html = await app.request(path, { headers: { Cookie: cookie, Accept: 'text/html' } });
   const page = await html.text();
   assert.match(page, /Completed/);
+  assert.match(page, /<button [^>]*>Reopen<\/button>/);
+  checkControls(page);
   // The site sends Referrer-Policy: no-referrer. Without the page-level policy,
   // Chrome strips Origin on form POSTs and the server correctly rejects them.
   assert.match(page, /<meta name="referrer" content="same-origin">/);

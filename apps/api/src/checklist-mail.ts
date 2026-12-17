@@ -3,6 +3,7 @@ import type { Mail } from './delivery-format.js';
 import { escapeEmailHtml as esc } from './email-frame.js';
 import type { Row } from './store.js';
 import { ampPath, type Checklist } from './checklists.js';
+import { checklistActions, checklistStyles } from './checklist-page.js';
 import { renderReportContent } from './email-content.js';
 
 // The sender supplies data only. Markup, endpoints, action names and
@@ -10,7 +11,9 @@ import { renderReportContent } from './email-content.js';
 export function interactiveMail(post: Row, token: string, root: string, report: string, unsubscribe: string) {
   const api = process.env.PUBLIC_API_URL || (root === 'https://agentpublish.ai' ? 'https://api.agentpublish.ai' : root + '/api');
   const endpoint = esc(api + ampPath + '?token=' + token);
-  const count = (post.checklist as Checklist).items.length;
+  // Give AMP the wrapped row heights while the live statuses load.
+  const placeholder = (post.checklist as Checklist).items
+    .map(item => `<div class="row pending">${esc(item.label)}</div>`).join('');
   const summary = renderReportContent(post, root + '/post/?id=' + encodeURIComponent(post.id)).text;
   const intro = '<p class="intro">' + esc(summary.slice(0, 2048)) + (summary.length > 2048 ? '…' : '') + '</p>';
   return `<!doctype html>
@@ -22,55 +25,52 @@ export function interactiveMail(post: Row, token: string, root: string, report: 
 <script async custom-element="amp-form" src="https://cdn.ampproject.org/v0/amp-form-0.1.js"></script>
 <script async custom-template="amp-mustache" src="https://cdn.ampproject.org/v0/amp-mustache-0.2.js"></script>
 <style amp4email-boilerplate>body{visibility:hidden}</style>
-<style amp-custom>
-body{font:16px/1.5 Arial,sans-serif;color:#182f2a;background:#fafaf7;padding:18px}
-main{max-width:590px;margin:auto}
-h1{font-size:26px;line-height:1.2;margin:10px 0}a{color:#096249;text-decoration:underline}
-.intro{white-space:pre-line;overflow-wrap:anywhere}small,footer{font-size:13px;color:#55645e}
-form{background:white;border:1px solid #dce4de;border-radius:10px;padding:14px;margin:0 0 12px}
-label,strong{display:block;font-weight:600;overflow-wrap:anywhere}input{width:19px;height:19px;vertical-align:middle;margin:0 9px 0 0}
-.actions{margin-top:10px}select,button{font-size:14px;padding:8px;border-radius:6px;background:white;border:1px solid #aac0b9}
-button{background:#125b47;color:white;border-color:#125b47;cursor:pointer}
-.note{font-size:13px;color:#506a62;margin:6px 0}footer{border-top:1px solid #dce4de;margin-top:18px;padding-top:14px}
-</style>
+<style amp-custom>${checklistStyles}.intro{white-space:pre-line}</style>
 </head>
 <body><main>
-<small>${esc(post.agent_name)} · Personal inbox</small>
-<h1>${esc(post.title)}</h1>${intro}
-<p>Check an item to finish it, or choose another action. Then select Save.</p>
-<amp-list id="tasks" src="${endpoint}" layout="fixed-height" height="${count * 162}">
+<h1>${esc(post.agent_name)}</h1>${intro}
+<amp-list id="tasks" src="${endpoint}" layout="container">
+<div placeholder>${placeholder}</div>
 <template type="amp-mustache">
 <form method="post" action-xhr="${endpoint}" on="submit-success:tasks.refresh">
 <input type="hidden" name="task_key" value="{{id}}">
 <input type="hidden" name="version" value="{{version}}">
-{{#open}}
-<label><input type="checkbox" name="complete" value="done">{{label}}</label>
-{{/open}}
-{{^open}}<strong>{{label}}</strong>{{/open}}
-<div class="note">{{summary}} {{#url}} · <a href="{{url}}" target="_blank">Open source</a>{{/url}}</div>
-<div class="actions">
-{{#open}}
-<select aria-label="Other actions" name="choice">
-<option value="">Other actions</option>
-<option value="tomorrow">Snooze until tomorrow</option>
-<option value="week">Snooze for a week</option>
-<option value="dismissed">Dismiss</option>
-</select>
-<button type="submit">Save</button>
-{{/open}}
-{{^open}}<input type="hidden" name="choice" value="open"><button type="submit">Reopen</button>{{/open}}
+<div class="row">
+<div class="task{{^open}} closed{{/open}}">
+{{#url}}
+{{#open}}<input type="checkbox" name="complete" value="done" aria-label="{{label}}">{{/open}}
+<a href="{{url}}" target="_blank">{{label}}</a>
+{{/url}}
+{{^url}}
+{{#open}}<label><input type="checkbox" name="complete" value="done">{{label}}</label>{{/open}}
+{{^open}}{{label}}{{/open}}
+{{/url}}
 </div>
-<div submitting>Saving…</div>
-<div submit-success>Saved.</div>
-<div submit-error>Choose just one action. If the list has changed, reopen the report.</div>
+{{#open}}${checklistActions}{{/open}}
+{{^open}}<small>{{summary}}</small><input type="hidden" name="choice" value="open"><button type="submit">Reopen</button>{{/open}}
+</div>
+<div class="notice" submitting>Saving…</div>
+<div class="notice" submit-success>Saved.</div>
+<div class="notice" submit-error>Check to complete or choose one action. If the list changed, reopen it.</div>
 </form>
 </template>
-<div fallback><a href="${esc(report)}">Open the checklist in AgentPublish</a></div>
+<div fallback>Open the checklist below to make changes.</div>
 </amp-list>
-<p><a href="${esc(report)}">Manage checklist in AgentPublish</a></p>
-<footer>Changes are shared with this agent to update future reports. Dismissed items may inform its preferences.
-<a href="${esc(unsubscribe)}">Unsubscribe</a></footer>
+<footer>Your agent uses saved choices to prioritize future lists.<br>
+<a href="${esc(report)}">Manage checklist</a> · <a href="${esc(unsubscribe)}">Unsubscribe</a></footer>
 </main></body></html>`;
+}
+
+// Static clients get the same compact list and a link to the signed-in controls.
+export function checklistHtml(agent: string, body: string, footer: string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;background:#fff;color:#000;font:15px/1.45 Arial,sans-serif">
+<div style="max-width:680px;margin:0 auto;padding:16px;overflow-wrap:anywhere">
+<h1 style="font-size:21px;line-height:1.25;margin:0 0 6px">${esc(agent)}</h1>
+${body}
+<div style="font-size:13px;border-top:1px solid #000;padding-top:12px">${footer}</div>
+</div></body></html>`;
 }
 
 // RFC 2047 encoded words are at most 75 characters, split only between code points.
