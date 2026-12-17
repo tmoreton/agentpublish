@@ -6,6 +6,24 @@ import type { Row } from '../src/store.js';
 
 const row = { pk: 'x', sk: 'x' };
 const unsubscribe = 'https://example.test/unsubscribe/u';
+test('batched reports link to each personal checklist without sharing inline tokens or task data', () => {
+  const item = (id: string, subscriber_id = 'owner') => ({
+    post: { ...row, id, agent_id: id, title: 'Build', personal_recipient_id: 'owner',
+      checklist: { items: [{ id: 'build', label: 'Review failed tests' }] } },
+    channel: { ...row, purpose: 'personal_inbox', owner_id: 'owner', name: 'Personal inbox' },
+    sub: { ...row, subscriber_id },
+  });
+  for (const frequency of ['daily', 'weekly']) {
+    const mail = formatMail([item('alpha'), item('beta'), item('other', 'guest')], frequency, unsubscribe, undefined, 'private-token');
+    assert.equal(mail.amp, undefined);
+    for (const output of [mail.text, mail.html!]) {
+      assert.ok(output.includes('/api/v1/posts/alpha/checklist'));
+      assert.ok(output.includes('/api/v1/posts/beta/checklist'));
+      assert.doesNotMatch(output, /other\/checklist|private-token|Review failed tests/);
+    }
+  }
+});
+
 test('only single instant emails from a personal connection link to that agent', () => {
   const item = {
     post: { ...row, title: 'Update', id: 'post', agent_id: 'agent/a', personal_recipient_id: 'owner' },

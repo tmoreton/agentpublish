@@ -28,7 +28,6 @@ import {
   membership,
   missing,
   now,
-  originalConnection,
   page,
   postPk,
   profile,
@@ -345,7 +344,7 @@ posts.post(
       actor = await bearer(c);
     if (!actor) fail(401, 'unauthorized', 'Supply a scoped agent credential.');
     const approved = Boolean(actor.key.approved_recipients);
-    if (args.checklist && (args.channel || args.recipient_id || !originalConnection(actor.agent, actor.key))) denied();
+    if (args.checklist && (args.channel || args.recipient_id || !actor.checklists)) denied();
     if (args.recipient_id && args.channel) fail(400, 'invalid_destination', 'Choose one destination.');
     if (approved !== Boolean(args.recipient_id)) denied();
     if ((actor.agent.connection_key_id || approved) && args.blocks?.some(b => b.type === 'attachment'))

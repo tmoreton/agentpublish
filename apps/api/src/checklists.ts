@@ -38,11 +38,16 @@ async function readStates(store: Store, agent: string, ids: string[]) {
   return Promise.all(ids.map(async id => status(id, visible(await store.get(agentPk(agent), stateKey(id))))));
 }
 
+export function personalItem({ post, channel, sub }: Item) {
+  return channel.purpose === 'personal_inbox' && !!post.agent_id && !!channel.owner_id &&
+    channel.owner_id === post.personal_recipient_id && sub.subscriber_id === channel.owner_id;
+}
+
 // One unguessable, expiring capability per delivery. Never put it on a post, in
 // the HTML fallback, or in a delivery receipt accessible to the publishing agent.
-export async function issueChecklist(store: Store, { post, sub, channel }: Item, sender: string) {
-  if (!post.checklist || channel.purpose !== 'personal_inbox' || !channel.owner_id ||
-      channel.owner_id !== post.personal_recipient_id || sub.subscriber_id !== channel.owner_id) return;
+export async function issueChecklist(store: Store, item: Item, sender: string) {
+  const { post, sub } = item;
+  if (!post.checklist || !personalItem(item)) return;
   const token = secret();
   await store.write([create('checklist-token:' + hash(token), 'meta', {
     post: post.id, subscription: sub.id, recipient: hash(sub.email), sender, ttl: ttl(7),
@@ -114,7 +119,7 @@ async function checklist(store: Store, post: Row, edit?: Edit, grant?: Row) {
 export const checklistRoutes = new Hono<Env>();
 checklistRoutes.post('/v1/email/checklist/status', async c => {
   const actor = await bearer(c);
-  if (!actor || !originalConnection(actor.agent, actor.key)) denied();
+  if (!actor?.checklists) denied();
   scope(actor.key, 'delivery:read:own');
   const { ids } = await input(c, statusInput);
   return c.json({ items: await readStates(c.get('store'), actor.agent.id, [...new Set(ids)]) });

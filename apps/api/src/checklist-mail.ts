@@ -56,7 +56,7 @@ export function interactiveMail(post: Row, token: string, root: string, report: 
 </template>
 <div fallback>Open the checklist below to make changes.</div>
 </amp-list>
-<footer>Your agent uses saved choices to prioritize future lists.<br>
+<footer>Your agent can read your saved choices.<br>
 <a href="${esc(report)}">Manage checklist</a> · <a href="${esc(unsubscribe)}">Unsubscribe</a></footer>
 </main></body></html>`;
 }

@@ -394,7 +394,10 @@ export async function authenticateAgent(store: Store, token: string, expectedRes
   const granted = !grant ? scopes : scopes.filter(scope =>
     (scope !== personalReplyScope || grant.reply_epoch === agent.reply_epoch) &&
     (scope !== contactScope || grant.contact_epoch === agent.contact_epoch));
-  return { agent, workspace, key: { ...key, scopes: granted } as Row };
+  // Checklist edits verify the original stored credential. A legacy publish
+  // alias can send plain reports but cannot authorize an interactive delivery.
+  const checklists = originalConnection(agent, key) && granted.includes('delivery:read:own');
+  return { agent, workspace, checklists, key: { ...key, scopes: granted } as Row };
 }
 export async function bearer(c: Ctx) {
   const cached = c.get('agentActor');

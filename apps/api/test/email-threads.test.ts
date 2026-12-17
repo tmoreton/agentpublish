@@ -226,6 +226,30 @@ test('only a confirmed raw mail permission failure falls back to the linked chec
   assert.equal(calls.length, 4);
 });
 
+test('a release agent can discover, publish and read checklists across MCP and REST', async t => {
+  const { app, agent, call } = await fixture(t);
+  assert.equal((await call('/v1/me')).capabilities.checklists, true);
+  const client = new Client({ name: 'release-monitor', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(directMcpResource()), {
+    requestInit: { headers: { Authorization: 'Bearer ' + agent.api_key } },
+    fetch: async (input, init) => app.fetch(new Request(input, init)),
+  }));
+  t.after(() => client.close());
+  const tools = (await client.listTools()).tools;
+  assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.checklist);
+  assert.ok(tools.some(x => x.name === 'get_checklist_status'));
+  const body = { subject: 'Release readiness', content: 'Review the build.', idempotency_key: uid(),
+    checklist: { items: [{ id: 'build_12', label: 'Review failed checks' }], timezone: 'Europe/London' } };
+  const send = (args: Record<string, unknown>) => client.callTool({ name: 'send_email_to_me', arguments: args });
+  assert.equal((await send({ ...body, channel: 'shared' })).isError, true);
+  const mcp = await send(body);
+  const rest = await call('/v1/email/send', body, 202);
+  assert.equal((mcp.structuredContent as { message_id: string }).message_id, rest.message_id);
+  const args = { ids: ['build_12'] };
+  const status = await client.callTool({ name: 'get_checklist_status', arguments: args });
+  assert.deepEqual(status.structuredContent, await call('/v1/email/checklist/status', args));
+});
+
 test('owner checklist shares versioned actions across AMP, signed-in report and later digests', async t => {
   process.env.PUBLIC_SIGNUP = 'true';
   process.env.SES_FROM = 'bot@example.test';

@@ -140,6 +140,9 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   assert.deepEqual(profile.capabilities, { version: 1, test_email: true });
   assert.deepEqual(profile.scopes, scopes);
   const mail = { subject: 'Status', content: 'Current report', idempotency_key: 'test-message' };
+  const checklistMail = { ...mail, checklist: { items: [{ id: 'build_12', label: 'Check build' }] } };
+  assert.equal((await f.call('/v1/email/send', checklistMail, headers)).status, 403);
+  assert.equal((await f.call('/v1/email/checklist/status', { ids: ['build_12'] }, headers)).status, 403);
   const sent = await f.call('/v1/email/send', mail, headers);
   assert.equal(sent.status, 202);
   const receipt = await sent.json();
@@ -185,6 +188,10 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
   assert.equal((await f.call('/v1/feed', undefined, { Authorization:'Bearer ' + rotated.secret }, 'GET')).status, 403);
   const readOnly = await (await f.call(keyPath, { scopes:['delivery:read:own'] }, cookie)).json();
   const statusHeaders = { Authorization:'Bearer ' + readOnly.secret };
+  for (const restricted of [statusHeaders, { Authorization:'Bearer ' + rotated.secret }]) {
+    assert.equal((await f.call('/v1/email/send', checklistMail, restricted)).status, 403);
+    assert.equal((await f.call('/v1/email/checklist/status', { ids: ['build_12'] }, restricted)).status, 403);
+  }
   assert.equal((await f.call('/v1/email/send', mail, statusHeaders)).status, 403);
   assert.equal((await f.call(receipt.status_url, undefined, statusHeaders, 'GET')).status, 200);
 
@@ -208,7 +215,7 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
     }));
     try {
       assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(),
-        ['acknowledge_message','get_agent_profile','get_checklist_status','get_conversation','get_delivery_status','get_messages',
+        ['acknowledge_message','get_agent_profile','get_conversation','get_delivery_status','get_messages',
           'request_approval','respond_to_message','send_email_to_me','start_email_conversation']);
       assert.equal((await client.callTool({ name:'get_messages', arguments:{} })).isError, true);
       const sent = await client.callTool({ name:'send_email_to_me', arguments:mail });

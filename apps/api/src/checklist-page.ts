@@ -64,5 +64,5 @@ ${task.open ? `<div class="task">${task.url ? box + text : `<label>${box}${label
   : `<div class="task closed">${text}</div><small>${esc(task.summary)}</small><button type="submit" name="choice" value="open">Reopen</button>`}
 </form>`;
   }).join('')}
-<footer>Your agent uses saved choices to prioritize future lists. <a href="${esc(report)}">View report</a></footer>`);
+<footer>Your agent can read your saved choices. <a href="${esc(report)}">View report</a></footer>`);
 }
