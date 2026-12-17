@@ -1,3 +1,4 @@
+import { ampPath, ampRequest } from './checklists.js';
 import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
@@ -26,6 +27,7 @@ export function createApp(store: Store) {
     const origin = c.req.header('Origin'),
       method = c.req.method,
       path = c.req.path;
+    if (path === ampPath) return next();
     if (
       origin &&
       ![new URL(site()).origin, new URL(apiOrigin()).origin].includes(origin)
@@ -102,6 +104,7 @@ export function createApp(store: Store) {
         ),
     })(c, next),
   );
+  app.all(ampPath, ampRequest);
   app.use('*', sessions);
   // Apply credential restrictions even on a public or newly added route with no principal check of its own.
   const checkBearer = async (c: Ctx, next: () => Promise<void>) => {

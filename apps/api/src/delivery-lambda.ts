@@ -1,3 +1,4 @@
+import { rawChecklist } from './checklist-mail.js';
 import type { Mail } from './delivery-format.js';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { SQSClient, SendMessageBatchCommand } from '@aws-sdk/client-sqs';
@@ -28,6 +29,43 @@ export function mailRouting(mail: Mail) {
   }
   return { headers, configuration };
 }
+export async function sendReport(email: string, mail: Mail, id: string, client = ses) {
+  const from = process.env.SES_FROM;
+  if (!from) throw new Error('SES sender unavailable');
+  const { headers, configuration } = mailRouting(mail);
+  const to = process.env.EMAIL_MODE === 'live' ? email : 'success@simulator.amazonses.com';
+  const envelope = {
+    FromEmailAddress: from,
+    Destination: { ToAddresses: [to] },
+    ConfigurationSetName: configuration,
+    EmailTags: [{ Name: 'dispatch', Value: digest(id) }],
+  };
+  if (mail.amp) {
+    const raw = rawChecklist(mail, from, to, headers);
+    try {
+      return await client.send(new SendEmailCommand({ ...envelope, Content: { Raw: { Data: raw } } }));
+    } catch (error) {
+      // Only a definite permission refusal is safe to retry as the same linked report.
+      // Never retry a timeout or a general SES rejection in a different format.
+      if (!(error instanceof Error) || error.name !== 'AccessDeniedException' ||
+          !/ses:SendRawEmail\b/i.test(error.message)) throw error;
+      console.warn('SES denied SendRawEmail. Using the signed-in checklist link.');
+    }
+  }
+  return client.send(new SendEmailCommand({
+    ...envelope,
+    Content: {
+      Simple: {
+        Subject: { Charset: 'UTF-8', Data: mail.subject },
+        Headers: headers,
+        Body: {
+          Text: { Charset: 'UTF-8', Data: mail.text },
+          Html: mail.html ? { Charset: 'UTF-8', Data: mail.html } : undefined,
+        },
+      },
+    },
+  }));
+}
 function runtime() {
   if (instance) return instance;
   const store = createStore();
@@ -46,28 +84,7 @@ function runtime() {
       }
     },
     async mail(email, mail, id) {
-      if (!process.env.SES_FROM) throw new Error('SES sender unavailable');
-      const { headers, configuration } = mailRouting(mail);
-      const sent = await ses.send(
-        new SendEmailCommand({
-          FromEmailAddress: process.env.SES_FROM,
-          Destination: {
-            ToAddresses: [process.env.EMAIL_MODE === 'live' ? email : 'success@simulator.amazonses.com'],
-          },
-          ConfigurationSetName: configuration,
-          EmailTags: [{ Name: 'dispatch', Value: digest(id) }],
-          Content: {
-            Simple: {
-              Subject: { Charset: 'UTF-8', Data: mail.subject },
-              Headers: headers,
-              Body: {
-                Text: { Charset: 'UTF-8', Data: mail.text },
-                Html: mail.html ? { Charset: 'UTF-8', Data: mail.html } : undefined,
-              },
-            },
-          },
-        }),
-      );
+      const sent = await sendReport(email, mail, id);
       return {
         status: process.env.EMAIL_MODE === 'live' ? 'submitted' : 'simulated',
         messageId: sent.MessageId,

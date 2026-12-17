@@ -208,7 +208,7 @@ test('legacy mailbox keys, rotated keys and OAuth grants only send personal mail
     }));
     try {
       assert.deepEqual((await client.listTools()).tools.map(tool => tool.name).sort(),
-        ['acknowledge_message','get_agent_profile','get_conversation','get_delivery_status','get_messages',
+        ['acknowledge_message','get_agent_profile','get_checklist_status','get_conversation','get_delivery_status','get_messages',
           'request_approval','respond_to_message','send_email_to_me','start_email_conversation']);
       assert.equal((await client.callTool({ name:'get_messages', arguments:{} })).isError, true);
       const sent = await client.callTool({ name:'send_email_to_me', arguments:mail });

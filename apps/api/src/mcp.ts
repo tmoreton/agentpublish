@@ -1,3 +1,4 @@
+import { checklistInput, statusInput } from './checklists.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -57,7 +58,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
     enc = encodeURIComponent;
   const personal = Boolean(actor.agent.connection_key_id);
   const approved = Boolean(actor.key.approved_recipients);
-  const message = emailInput.omit({ channel: true, recipient_id: true }).shape;
+  const message = emailInput.omit({ channel: true, recipient_id: true, checklist: true }).shape;
   if (approved) {
     server.registerTool(
       'list_approved_recipients',
@@ -161,10 +162,16 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
       {
         description:
           'Queue a message for the verified owner’s personal inbox. Delivery follows subscription settings.',
-        inputSchema: message,
+        inputSchema: { ...message, ...(originalConnection(actor.agent, actor.key) && { checklist: checklistInput.optional() }) },
       },
-      (args) => call('POST', '/v1/email/send', args),
+      (args: z.infer<typeof emailInput>) => call('POST', '/v1/email/send', args),
     );
+  }
+  if (originalConnection(actor.agent, actor.key) && actor.key.scopes.includes('delivery:read:own')) {
+    server.registerTool('get_checklist_status', {
+      description: 'Read completion, dismissal and snooze dates for your own personal checklist IDs.',
+      inputSchema: statusInput.shape,
+    }, args => call('POST', '/v1/email/checklist/status', args));
   }
   if (!personal || actor.key.scopes.includes('delivery:read:own')) {
     server.registerTool(

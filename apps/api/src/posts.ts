@@ -1,3 +1,4 @@
+import { checklistInput, checklistRoutes, type Checklist } from './checklists.js';
 import { findParent, replySubject, threadReplyInput, threadWrites, threads, type Parent } from './email-threads.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -27,6 +28,7 @@ import {
   membership,
   missing,
   now,
+  originalConnection,
   page,
   postPk,
   profile,
@@ -112,6 +114,7 @@ export const publishInput = changes.extend({
 });
 export const posts = new Hono<Env>();
 posts.route('/', threads);
+posts.route('/', checklistRoutes);
 function publicPost(post: Row) {
   const { idempotency_key, metadata, approved_key_id, approved_consent_id, approved_subscription_id,
     approved_recipient_id, ...body } = clean(post);
@@ -149,7 +152,7 @@ async function emailDestination(store: Store, channel: Row, agent: Row): Promise
     fail(409, 'recipient_unavailable', 'Delivery to this address is paused after a bounce or complaint. The owner can contact support for help.');
   return [guard(sub), { check: { pk: suppressionPk, sk: 'meta' }, if: 'absent' }];
 }
-async function persistPost(c: Ctx, body: z.output<typeof publishInput>, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false, parent?: Parent) {
+async function persistPost(c: Ctx, body: z.output<typeof publishInput> & { checklist?: Checklist }, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false, parent?: Parent) {
   const store = c.get('store');
   const { channel: ref, idempotency_key: bodyKey, ...bodyFields } = body;
   const fromHeader = c.req.header('Idempotency-Key');
@@ -325,6 +328,7 @@ posts.post(
   }),
 );
 export const emailInput = z.strictObject({
+  checklist: checklistInput.optional(),
   recipient_id: z.uuid().optional().describe('Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.'),
   test: z.boolean().optional().describe('Classify a real, quota-counted email as a test. Excluded from scheduled delivery milestones.'),
   subject: z.string().trim().min(1).max(250),
@@ -341,6 +345,7 @@ posts.post(
       actor = await bearer(c);
     if (!actor) fail(401, 'unauthorized', 'Supply a scoped agent credential.');
     const approved = Boolean(actor.key.approved_recipients);
+    if (args.checklist && (args.channel || args.recipient_id || !originalConnection(actor.agent, actor.key))) denied();
     if (args.recipient_id && args.channel) fail(400, 'invalid_destination', 'Choose one destination.');
     if (approved !== Boolean(args.recipient_id)) denied();
     if ((actor.agent.connection_key_id || approved) && args.blocks?.some(b => b.type === 'attachment'))
@@ -355,6 +360,7 @@ posts.post(
       content: args.content,
       content_format: args.format ?? 'markdown',
       ...(args.blocks && { blocks: args.blocks }),
+      ...(args.checklist && { checklist: args.checklist }),
       idempotency_key: args.idempotency_key,
     }, access, args.test);
     return c.json(

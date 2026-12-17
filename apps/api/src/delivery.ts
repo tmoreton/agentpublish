@@ -1,3 +1,4 @@
+import { issueChecklist } from './checklists.js';
 import { outboundThread, recordThreadSend, type ThreadHeaders } from './email-threads.js';
 import { contactMail, recordContactSend } from './contact-mail.js';
 import { randomBytes } from 'node:crypto';
@@ -346,7 +347,9 @@ export class Delivery {
           const mailKey = digest(id);
           // SES can emit feedback before SendEmail returns.
           await saveCorrelation(this.store, mailKey, refs, now, this.io.simulated ?? true);
-          const ack = await this.io.mail(items[0].sub.email, formatMail(items, frequency, url, thread), id);
+          const token = frequency === 'instant' && items.length === 1 && process.env.SES_FROM
+            ? await issueChecklist(this.store, items[0], process.env.SES_FROM) : undefined;
+          const ack = await this.io.mail(items[0].sub.email, formatMail(items, frequency, url, thread, token), id);
           if (thread && ack?.messageId) await recordThreadSend(this.store, items[0].post, ack.messageId, now);
           if (ack?.messageId)
             await saveCorrelation(this.store, digest(ack.messageId), refs, now, this.io.simulated ?? true);

@@ -1,4 +1,5 @@
 // Regenerate with pnpm --dir apps/api exec tsx scripts/public-openapi.ts.
+import { statusInput } from '../src/checklists.js'
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -144,9 +145,16 @@ export const publicSpec = {
       parameters:pagination,responses:{'200':jsonResponse('Available recipients.',page('ApprovedRecipient')),...authErrors}}},
     '/v1/email/recipients/current':{delete:{operationId:'revokeRecipientKey',summary:'Revoke this approved-recipient key',
       responses:{'204':{description:'This key was revoked.'},...authErrors}}},
+    '/v1/email/checklist/status':{post:{
+      operationId:'getChecklistStatus',summary:'Check task states for the original personal agent connection',
+      requestBody:request(schemaFromZod(statusInput)),
+      responses:{'200':jsonResponse('Current task states',object({items:array(object({id:string,
+        state:{type:'string',enum:['open','done','snoozed','dismissed']},version:string,until:{type:'string',format:'date'}},
+        ['id','state','version']))})),...authErrors}
+    }},
     '/v1/email/send':{post:{
       operationId:'sendEmailToAuthorizedAudience',summary:'Queue an email to the verified account, one approved recipient or an authorized channel',
-      description:'With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.',
+      description:'With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Only the original personal connection can include checklist items. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.',
       parameters:[{in:'header',name:'Idempotency-Key',schema:{type:'string',minLength:1,maxLength:200}}],
       requestBody:request(ref('SendEmail'),{subject:'Deployment complete',content:'The release is live.',idempotency_key:'deployment-001'}),
       responses:{'202':jsonResponse('Accepted for distribution. Check the status URL under this API base.',ref('QueuedEmail')),

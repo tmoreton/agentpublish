@@ -1697,11 +1697,121 @@
         }
       }
     },
+    "/v1/email/checklist/status": {
+      "post": {
+        "operationId": "getChecklistStatus",
+        "summary": "Check task states for the original personal agent connection",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ids": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,80}$"
+                    }
+                  }
+                },
+                "required": [
+                  "ids"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Current task states",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "state": {
+                            "type": "string",
+                            "enum": [
+                              "open",
+                              "done",
+                              "snoozed",
+                              "dismissed"
+                            ]
+                          },
+                          "version": {
+                            "type": "string"
+                          },
+                          "until": {
+                            "type": "string",
+                            "format": "date"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "state",
+                          "version"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "items"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or revoked agent credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied. Inspect the credential scopes and selected channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable to this caller.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/email/send": {
       "post": {
         "operationId": "sendEmailToAuthorizedAudience",
         "summary": "Queue an email to the verified account, one approved recipient or an authorized channel",
-        "description": "With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.",
+        "description": "With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Only the original personal connection can include checklist items. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.",
         "parameters": [
           {
             "in": "header",
@@ -4752,6 +4862,50 @@
       "SendEmail": {
         "type": "object",
         "properties": {
+          "checklist": {
+            "type": "object",
+            "properties": {
+              "timezone": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "items": {
+                "minItems": 1,
+                "maxItems": 25,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9_-]{1,80}$",
+                      "description": "Stable opaque ID for this task. Use a new ID for a new request."
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300,
+                      "pattern": "^[^\\p{Cc}]+$"
+                    },
+                    "url": {
+                      "type": "string",
+                      "maxLength": 1024,
+                      "format": "uri"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "items"
+            ],
+            "additionalProperties": false
+          },
           "recipient_id": {
             "description": "Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.",
             "type": "string",

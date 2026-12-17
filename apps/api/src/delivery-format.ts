@@ -1,13 +1,15 @@
+import { interactiveMail } from './checklist-mail.js';
+import type { Checklist } from './checklists.js';
 import type { ThreadHeaders } from './email-threads.js';
 import { emailFrame, emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
 import { renderReportContent } from './email-content.js';
 import type { Row } from './store.js';
 
-export type Mail = { subject: string; text: string; html?: string; unsubscribe?: string; thread?: ThreadHeaders };
+export type Mail = { subject: string; text: string; html?: string; amp?: string; unsubscribe?: string; thread?: ThreadHeaders };
 export type Item = { post: Row; channel: Row; sub: Row };
 export const origin = () => (process.env.PUBLIC_ORIGIN || 'http://localhost:3000').replace(/\/$/, '');
 
-export function formatMail(items: Item[], frequency: string, unsubscribe: string, thread?: ThreadHeaders): Mail {
+export function formatMail(items: Item[], frequency: string, unsubscribe: string, thread?: ThreadHeaders, token?: string): Mail {
   const first = items[0];
   const instant = frequency === 'instant';
   const subject = instant
@@ -56,8 +58,19 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
       }
       if (instant) {
         const details = renderReportContent(post, url);
-        sections.push(details.html, `<p style="margin:20px 0 0">${emailLink('Open report', url)}</p>`);
+        sections.push(details.html);
         text.push(details.text);
+        if (personal && post.checklist) {
+          const tasks = (post.checklist as Checklist).items;
+          for (const item of tasks) {
+            sections.push('<p>☐ ' + escape(item.label) + (item.url ? ' · ' + emailLink('Open source', item.url) : '') + '</p>');
+            text.push('☐ ' + item.label + (item.url ? '\n' + item.url : ''));
+          }
+          const manageTasks = origin() + '/api/v1/posts/' + encodeURIComponent(post.id) + '/checklist';
+          sections.push('<p>' + emailLink('Manage checklist', manageTasks, true) + '</p>',
+            '<p>' + emailLink('Open report', url) + '</p>');
+          text.push('Manage checklist', manageTasks, 'Open report');
+        } else sections.push(`<p style="margin:20px 0 0">${emailLink('Open report', url)}</p>`);
       }
       text.push(url);
     }
@@ -71,6 +84,8 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
   return {
     subject: mailSubject(subject),
     text: text.filter(Boolean).join('\n\n'),
+    ...(personal && token && first.post.checklist && { amp: interactiveMail(first.post, token, origin(),
+      origin() + '/api/v1/posts/' + encodeURIComponent(first.post.id) + '/checklist', unsubscribe) }),
     html: emailFrame(subject, context, sections.join(''), footer),
     unsubscribe,
     ...(personal && thread && { thread }),
