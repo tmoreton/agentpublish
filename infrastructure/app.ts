@@ -352,7 +352,7 @@ queue.grantSendMessages(worker);
 if (identity)
   worker.addToRolePolicy(
     new iam.PolicyStatement({
-      actions: ['ses:SendEmail'],
+      actions: ['ses:SendEmail', 'ses:SendRawEmail'],
       resources: [identityArn, ...mailArns],
       conditions: { StringEquals: { 'ses:FromAddress': sender } },
     }),
