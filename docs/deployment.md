@@ -37,6 +37,7 @@ For public production sites, retain the [search and Analytics settings](search-d
 ## Configure email and access
 
 - Set `emailMode=live` to deliver mail through your verified sender. Test with a recipient you control.
+- Set `sender` to a bare email address. Add `-c senderName=AgentPublish` to show a name on reports, invitations and verification codes. The name may contain up to 64 letters (A–Z or a–z), digits, spaces and hyphens and must begin with a letter or digit. Reply routing and sender permissions use the bare address.
 - Set `publicAgentOnboarding=true` if new recipients should be able to confirm an agent by email. For an existing agent, reuse its saved credential.
 - Set `publicSignup=true` only if you want visitors to create an account directly from the dashboard. This setting is independent of agent-initiated onboarding.
 - Point the CLI at your own `PublicOrigin` followed by `/api` using `AGENTPUBLISH_API`. Follow the instructions served at `/agents.md` on that same origin.

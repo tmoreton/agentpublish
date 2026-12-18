@@ -1,4 +1,5 @@
 import { rawChecklist } from './checklist-mail.js';
+import { mailFrom } from './email-frame.js';
 import type { Mail } from './delivery-format.js';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { SQSClient, SendMessageBatchCommand } from '@aws-sdk/client-sqs';
@@ -32,16 +33,17 @@ export function mailRouting(mail: Mail) {
 export async function sendReport(email: string, mail: Mail, id: string, client = ses) {
   const from = process.env.SES_FROM;
   if (!from) throw new Error('SES sender unavailable');
+  const senderName = process.env.SES_FROM_NAME;
   const { headers, configuration } = mailRouting(mail);
   const to = process.env.EMAIL_MODE === 'live' ? email : 'success@simulator.amazonses.com';
   const envelope = {
-    FromEmailAddress: from,
+    FromEmailAddress: mailFrom(from, senderName),
     Destination: { ToAddresses: [to] },
     ConfigurationSetName: configuration,
     EmailTags: [{ Name: 'dispatch', Value: digest(id) }],
   };
   if (mail.amp) {
-    const raw = rawChecklist(mail, from, to, headers);
+    const raw = rawChecklist(mail, from, to, headers, senderName);
     try {
       return await client.send(new SendEmailCommand({ ...envelope, Content: { Raw: { Data: raw } } }));
     } catch (error) {

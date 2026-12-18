@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { formatCodeEmail } from '../apps/api/src/email-frame.js';
+import { formatCodeEmail, mailFrom } from '../apps/api/src/email-frame.js';
 import { configureEmailReplies } from './email-replies.js';
 import {
   App,
@@ -145,6 +145,7 @@ files.addCorsRule({
   allowedHeaders: ['*'],
 });
 const sender = context('sender');
+const senderName = context('senderName');
 const emailMode = context('emailMode', 'simulator');
 if (!['simulator', 'live'].includes(emailMode)) throw new Error('emailMode must be simulator or live');
 const identity = context('senderIdentity', sender);
@@ -182,7 +183,7 @@ const pool = new cognito.CfnUserPool(stack, 'Users', {
   } : {}),
   emailConfiguration:
     identity && sender
-      ? { emailSendingAccount: 'DEVELOPER', from: sender, sourceArn: identityArn }
+      ? { emailSendingAccount: 'DEVELOPER', from: mailFrom(sender, senderName), sourceArn: identityArn }
       : undefined,
 });
 pool.applyRemovalPolicy(RemovalPolicy.RETAIN);
@@ -338,6 +339,7 @@ const worker = fn(
   {
     QUEUE_URL: queue.queueUrl,
     SES_FROM: sender,
+    ...(senderName && { SES_FROM_NAME: senderName }),
     SES_CONFIG_SET: config.ref,
     ...(repliesConfig ? { SES_REPLIES_CONFIG_SET: repliesConfig.ref } : {}),
     EMAIL_MODE: emailMode,

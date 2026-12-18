@@ -198,8 +198,12 @@ test('reply-enabled mail remains bound to the originally approved address', asyn
 });
 
 test('only a confirmed raw mail permission failure falls back to the linked checklist', async t => {
-  process.env.SES_FROM = 'bot@example.test';
-  t.after(() => { delete process.env.SES_FROM; });
+  process.env.SES_FROM = 'agent@agentpublish.ai';
+  process.env.SES_FROM_NAME = 'AgentPublish';
+  t.after(() => {
+    delete process.env.SES_FROM;
+    delete process.env.SES_FROM_NAME;
+  });
   const client = new SESv2Client({ region: 'us-east-1' });
   t.after(() => client.destroy());
   const mail = { subject: 'Report', text: 'Manage checklist', html: '<p>Manage checklist</p>', amp: 'AMP only' };
@@ -215,6 +219,11 @@ test('only a confirmed raw mail permission failure falls back to the linked chec
   assert.equal((await sendReport(email, mail, 'job', client)).MessageId, 'linked');
   assert.equal(calls.length, 2);
   assert.ok(calls[0].input.Content?.Raw);
+  const from = 'AgentPublish <agent@agentpublish.ai>';
+  for (const call of calls) assert.equal(call.input.FromEmailAddress, from);
+  const raw = Buffer.from(calls[0].input.Content.Raw.Data!).toString();
+  assert.equal(raw.split('\r\n')[0], 'From: ' + from);
+  assert.throws(() => rawChecklist(mail, process.env.SES_FROM!, email, [], 'Name\r\nBcc: other@example.test'));
   assert.equal(calls[1].input.Content?.Simple?.Body?.Html?.Data, mail.html);
   assert.deepEqual(calls[0].input.Destination, calls[1].input.Destination);
   assert.deepEqual(calls[0].input.EmailTags, calls[1].input.EmailTags);
@@ -405,6 +414,7 @@ test('owner checklist shares versioned actions across AMP, signed-in report and 
   const token = mail.amp!.match(/token=([\w-]{43})/)![1];
   assert.ok(!mail.html!.includes(token) && !mail.text.includes(token));
   const raw = rawChecklist(mail, process.env.SES_FROM, email, mailRouting(mail).headers).toString();
+  assert.equal(raw.split('\r\n')[0], 'From: bot@example.test');
   assert.match(raw, /List-Unsubscribe-Post: List-Unsubscribe=One-Click/);
   assert.match(raw, /text\/plain[\s\S]*text\/x-amp-html[\s\S]*text\/html/);
   assert.ok(raw.split('\r\n').every(x => x.length < 998));

@@ -63,6 +63,11 @@ assert.ok(appFunctions.every((f) => f.Environment.Variables.EMAIL_REPLIES === (r
 const consumer = appFunctions.find((f) => f.Environment.Variables.QUEUE_URL);
 assert.ok(consumer);
 const mail = consumer.Environment.Variables;
+if (mail.SES_FROM) {
+  assert.doesNotMatch(mail.SES_FROM, /[\s<>]/);
+  const from = mail.SES_FROM_NAME ? `${mail.SES_FROM_NAME} <${mail.SES_FROM}>` : mail.SES_FROM;
+  assert.equal(pool.EmailConfiguration.From, from);
+}
 const destinations = props('AWS::SES::ConfigurationSetEventDestination');
 assert.equal(destinations.length, replies ? 2 : 1);
 assert.equal(props('AWS::SES::ConfigurationSet').length, destinations.length);
@@ -140,7 +145,8 @@ if (replies) {
   assert.deepEqual(grantsFor('ses:GetConfigurationSet'), [send.Resource[1]]);
   const engineActions = statements(engine).flatMap(s => s.Action);
   assert.ok(engineActions.includes('dynamodb:PutItem') && engineActions.every(a => a.startsWith('dynamodb:')));
-  const workerSend = statements(consumer).find(s => s.Action === 'ses:SendEmail');
+  const workerSend = statements(consumer).find(s => [s.Action].flat().includes('ses:SendEmail'));
+  assert.deepEqual(workerSend.Action, ['ses:SendEmail', 'ses:SendRawEmail']);
   assert.equal(workerSend.Condition.StringEquals['ses:FromAddress'], mail.SES_FROM);
   assert.equal(workerSend.Resource.length, 3);
   assert.deepEqual(workerSend.Resource[2], send.Resource[1]);

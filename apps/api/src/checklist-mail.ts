@@ -1,7 +1,7 @@
 import type { ReportDesign } from './email-design.js';
 import { randomBytes } from 'node:crypto';
 import type { Mail } from './delivery-format.js';
-import { escapeEmailHtml as esc } from './email-frame.js';
+import { escapeEmailHtml as esc, mailFrom } from './email-frame.js';
 import type { Row } from './store.js';
 import { ampPath, type Checklist } from './checklists.js';
 import { checklistActions, checklistStyles } from './checklist-page.js';
@@ -72,7 +72,7 @@ function subjectWords(s: string) {
   return parts.map(str => '=?UTF-8?B?' + Buffer.from(str).toString('base64') + '?=').join('\r\n ');
 }
 
-export function rawChecklist(mail: Mail, from: string, to: string, headers: { Name: string; Value: string }[]) {
+export function rawChecklist(mail: Mail, from: string, to: string, headers: { Name: string; Value: string }[], senderName?: string) {
   if (!mail.amp || !mail.html || [from, to].some(x => !/^[^\s<>,;:"\\]+@[^\s<>,;:"\\]+$/.test(x)) ||
       headers.some(h => /[\r\n]/.test(h.Name + h.Value))) throw Error('Invalid checklist envelope');
   const boundary = 'ap_' + randomBytes(24).toString('hex');
@@ -81,7 +81,7 @@ export function rawChecklist(mail: Mail, from: string, to: string, headers: { Na
     Buffer.from(text).toString('base64').match(/.{1,76}/g)!.join('\r\n'),
   ].join('\r\n');
   return Buffer.from([
-    'From: ' + from, 'To: ' + to, 'Subject: ' + subjectWords(mail.subject),
+    'From: ' + mailFrom(from, senderName), 'To: ' + to, 'Subject: ' + subjectWords(mail.subject),
     ...headers.map(h => h.Name + ': ' + h.Value), 'MIME-Version: 1.0',
     'Content-Type: multipart/alternative; boundary="' + boundary + '"', '',
     part('plain', mail.text), part('x-amp-html', mail.amp), part('html', mail.html),

@@ -27,6 +27,14 @@ export function mailSubject(subject: string) {
   return subject.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 180);
 }
 
+// Display names belong in From headers. IAM, reply routing and AMP use the bare address.
+export function mailFrom(address: string, name?: string) {
+  if (!name) return address;
+  if (!/^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/.test(name) || /[\s<>]/.test(address))
+    throw new Error('Invalid sender name or address');
+  return `${name} <${address}>`;
+}
+
 // Some clients auto-link even plain text. Unusual names are shown only on
 // the confirmation page so a recipient can inspect the exact requesting agent.
 export function connectionEmailName(name: string): string | undefined {
