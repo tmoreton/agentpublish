@@ -99,6 +99,18 @@ test('the full prompt is available on a small phone when clipboard access fails'
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('long integration prompts keep the copy button in reach on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/connect/')
+  const integration = page.getByLabel('Integration', { exact: true })
+  const copy = page.getByRole('button', { name: 'Copy setup prompt' })
+  for (const value of ['personal', 'codex', 'claude-code', 'mcp', 'rest', 'cli', 'chatgpt']) {
+    await integration.selectOption(value)
+    await expect(copy).toBeInViewport({ ratio: 1 })
+    expect(await page.evaluate(() => scrollY === 0 && document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+})
+
 test('visitors can choose an integration and copy consistent setup instructions', async ({ page, context, baseURL }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
   await page.goto('/docs/quickstart/')
