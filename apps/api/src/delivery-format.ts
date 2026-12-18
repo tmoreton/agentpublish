@@ -1,3 +1,4 @@
+import { reportDesign } from './email-design.js';
 import { checklistHtml, interactiveMail } from './checklist-mail.js';
 import { personalItem, type Checklist } from './checklists.js';
 import type { ThreadHeaders } from './email-threads.js';
@@ -16,13 +17,15 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
     ? String(first.post.title)
     : `Your ${frequency} digest · ${items.length} update${items.length === 1 ? '' : 's'}`;
   const personal = instant && items.length === 1 && personalItem(first);
+  const design = personal ? reportDesign(first.post.design) : undefined;
+  const link = (label: string, url: string, button = false) => emailLink(label, url, button, design?.accent);
   const checklistUrl = (post: Row) => origin() + '/api/v1/posts/' + encodeURIComponent(post.id) + '/checklist';
   const manage = personal
     ? origin() + '/dashboard/?view=agents&agent=' + encodeURIComponent(first.post.agent_id)
     : origin() + '/dashboard/?view=channels';
   const manageLabel = personal ? 'Manage this agent' : 'Delivery preferences';
   const unsubscribeLabel = personal ? 'Unsubscribe from all Personal inbox emails' : 'Unsubscribe';
-  const footer = emailLink(manageLabel, manage) + ' &nbsp;·&nbsp; ' + emailLink(unsubscribeLabel, unsubscribe);
+  const footer = link(manageLabel, manage) + ' &nbsp;·&nbsp; ' + link(unsubscribeLabel, unsubscribe);
   const context = instant ? [first.channel.name, first.post.agent_name].filter(Boolean).join(' · ') : '';
   const sections: string[] = [];
   const text = [subject, context];
@@ -49,7 +52,7 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
         text.push(priority);
       }
       if (!instant || items.length > 1) {
-        sections.push(`<h3 style="margin:14px 0 4px;font-size:17px">${emailLink(String(post.title), url)}</h3>`);
+        sections.push(`<h3 style="margin:14px 0 4px;font-size:17px">${link(String(post.title), url)}</h3>`);
         text.push(String(post.title));
       }
       if (post.summary) {
@@ -64,17 +67,17 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
         if (personal && post.checklist) {
           const tasks = (post.checklist as Checklist).items;
           for (const item of tasks) {
-            const label = item.url ? emailLink(item.label, item.url) : escape(item.label);
-            sections.push('<div style="padding:12px 0;border-top:1px solid #000">☐ ' + label + '</div>');
+            const label = item.url ? link(item.label, item.url) : escape(item.label);
+            sections.push(`<div style="padding:12px 0;border-top:1px solid ${design?.divider ?? '#000'}">☐ ${label}</div>`);
             text.push('☐ ' + item.label + (item.url ? '\n' + item.url : ''));
           }
           const manageTasks = checklistUrl(post);
-          sections.push('<p>' + emailLink('Manage checklist', manageTasks, true) + ' &nbsp; ' + emailLink('Open report', url) + '</p>');
+          sections.push('<p>' + link('Manage checklist', manageTasks, true) + ' &nbsp; ' + link('Open report', url) + '</p>');
           text.push('Manage checklist', manageTasks, 'Open report');
-        } else sections.push(`<p style="margin:20px 0 0">${emailLink('Open report', url)}</p>`);
+        } else sections.push(`<p style="margin:20px 0 0">${link('Open report', url)}</p>`);
       } else if (post.checklist && personalItem(item)) {
         // Batched deliveries have no inline form. Keep access to each signed-in list.
-        sections.push('<p>' + emailLink('Manage checklist', checklistUrl(post)) + '</p>');
+        sections.push('<p>' + link('Manage checklist', checklistUrl(post)) + '</p>');
         text.push('Manage checklist', checklistUrl(post), 'Open report');
       }
       text.push(url);
@@ -91,8 +94,8 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
     text: text.filter(Boolean).join('\n\n'),
     ...(personal && token && first.post.checklist && { amp: interactiveMail(first.post, token, origin(),
       checklistUrl(first.post), unsubscribe) }),
-    html: personal && first.post.checklist
-      ? checklistHtml(first.post.agent_name, sections.join(''), footer)
+    html: personal && (first.post.checklist || design)
+      ? checklistHtml(design ? subject : first.post.agent_name, sections.join(''), footer, design)
       : emailFrame(subject, context, sections.join(''), footer),
     unsubscribe,
     ...(personal && thread && { thread }),

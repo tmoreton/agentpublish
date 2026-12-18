@@ -1,3 +1,4 @@
+import { reportDesign } from './email-design.js';
 import { checklistPage, renderList } from './checklist-page.js';
 import { Hono } from 'hono';
 import { z } from 'zod';
@@ -141,7 +142,7 @@ checklistRoutes.on(['GET', 'POST'], '/v1/posts/:id/checklist', async c => {
       return c.redirect(site() + '/api/v1/posts/' + encodeURIComponent(post.id) + '/checklist', 303);
     }
     const { items } = await checklist(store, post);
-    return c.html(renderList(post.title, items, site() + '/post/?id=' + encodeURIComponent(post.id)));
+    return c.html(renderList(post.title, items, site() + '/post/?id=' + encodeURIComponent(post.id), reportDesign(post.design)));
   }
   return c.json(await checklist(store, post, c.req.method === 'POST' ? await input(c, editInput) : undefined));
 });

@@ -58,7 +58,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
     enc = encodeURIComponent;
   const personal = Boolean(actor.agent.connection_key_id);
   const approved = Boolean(actor.key.approved_recipients);
-  const message = emailInput.omit({ channel: true, recipient_id: true, checklist: true }).shape;
+  const message = emailInput.omit({ channel: true, recipient_id: true, checklist: true, design: true }).shape;
   if (approved) {
     server.registerTool(
       'list_approved_recipients',
@@ -163,7 +163,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
         description:
           'Queue a message for the verified owner’s personal inbox. Delivery follows subscription settings.' +
           (actor.checklists ? ' Include up to 25 optional checklist items. Reuse task IDs to read saved actions with get_checklist_status.' : ''),
-        inputSchema: z.strictObject({ ...message, ...(actor.checklists && { checklist: checklistInput.optional() }) }),
+        inputSchema: z.strictObject({ ...message, ...(actor.checklists && { checklist: checklistInput.optional(), design: emailInput.shape.design }) }),
       },
       args => call('POST', '/v1/email/send', args),
     );

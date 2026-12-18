@@ -15,7 +15,7 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish session-email enable-alias ADDRESS | disable-alias
   agentpublish session-email status | unseen | next | sent MESSAGE_ID | release MESSAGE_ID | disconnect
   agentpublish email --test --idempotency-key KEY [--recipient-id ID] [--wait] [--title SUBJECT] [--file report.md]
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID | --checklist tasks.json] [--wait]
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID | --checklist tasks.json] [--design style.json] [--wait]
   agentpublish checklist-status TASK_ID [TASK_ID ...]
   agentpublish recipients [--cursor CURSOR]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
@@ -51,6 +51,7 @@ Use acknowledge-message only when handling a contact message without an answer.
 Run email --test on the scheduled runner. It supplies a sample subject and message for the approved recipient.
 Choose a fresh idempotency key for each test and reuse the exact command after a timeout.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
+Use --design to apply your own JSON colors and wordmark to one personal email.
 Use --checklist for a personal list with 1–25 items. Each JSON item needs a stable id and a label.
 Use checklist-status with up to 100 IDs to read your own saved task states.
 Use --file - for Markdown on email or JSON on publish and update. List commands accept --cursor.
@@ -90,6 +91,7 @@ async function run() {
       'recipient-id': { type: 'string' },
       channel: { type: 'string' },
       checklist: { type: 'string' },
+      design: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
       file: { type: 'string' },
@@ -104,8 +106,8 @@ async function run() {
     return;
   }
   if (values.test && command !== 'email') throw Error('--test is available on the email command.');
-  if (values.checklist !== undefined && (command !== 'email' || values.channel !== undefined || values['recipient-id'] !== undefined))
-    throw Error('--checklist requires an email to the verified owner without a channel or recipient.');
+  if ((values.checklist !== undefined || values.design !== undefined) && (command !== 'email' || values.channel !== undefined || values['recipient-id'] !== undefined))
+    throw Error('--checklist or --design requires an email to the verified owner without a channel or recipient.');
   if (command === 'session-email') {
     const { sessionEmail } = await import('./session-email.mjs');
     console.log(JSON.stringify(await sessionEmail(first, second, values), null, 2));
@@ -253,8 +255,16 @@ async function run() {
         if (!Array.isArray(checklist?.items) || !checklist.items.length)
           throw Error('The checklist needs a nonempty items array. Nothing was sent.');
       }
-      if (values.test || checklist) {
+      let design;
+      if (values.design !== undefined) {
+        const raw = await readFile(values.design, 'utf8');
+        try { design = JSON.parse(raw); } catch { throw Error('Invalid design JSON. Nothing was sent.'); }
+        if (!design?.brand) throw Error('Design needs a brand. Nothing was sent.');
+      }
+      if (values.test || checklist || design) {
         const profile = await request('v1/me', 'GET', undefined, AbortSignal.timeout(20_000));
+        if (design && profile.capabilities?.email_design !== true)
+          throw Error('This connection does not support email design. Nothing was sent.');
         if (checklist && profile.capabilities?.checklists !== true)
           throw Error('This connection does not support personal checklists. Nothing was sent.');
         if (values.test) {
@@ -264,7 +274,7 @@ async function run() {
         }
       }
       const payload = { subject, content, format: 'markdown', idempotency_key,
-        ...(recipient_id && { recipient_id }), ...(checklist && { checklist }), ...(values.test && { test: true }) };
+        ...(recipient_id && { recipient_id }), ...(checklist && { checklist }), ...(design && { design }), ...(values.test && { test: true }) };
       try {
         result = await request('v1/email/send', 'POST', payload, AbortSignal.timeout(20_000));
       } catch (error) {

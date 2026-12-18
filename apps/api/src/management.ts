@@ -75,7 +75,7 @@ management.get('/v1/me', async (c) => {
     if (actor.agent.connection_key_id) {
       const channel = actor.workspace.personal_channel_id;
       return c.json({ kind: 'agent', id: actor.agent.id, name: actor.agent.name, scopes: actor.key.scopes,
-        capabilities: actor.checklists ? { ...capabilities, checklists: true } : capabilities,
+        capabilities: actor.checklists ? { ...capabilities, checklists: true, email_design: true } : capabilities,
         channel_ids: channel && actor.agent.channel_ids.includes(channel) ? [channel] : [] });
     }
     return c.json({ ...clean(actor.agent), kind: 'agent', scopes: actor.key.scopes, capabilities });

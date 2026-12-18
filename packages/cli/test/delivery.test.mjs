@@ -72,7 +72,7 @@ test('CLI sends an owner checklist and reads its saved decisions using the same 
     let raw = '';
     for await (const part of req) raw += part;
     res.setHeader('Content-Type', 'application/json');
-    if (req.url === '/v1/me') return res.end(JSON.stringify({ capabilities: { version: 1, checklists: enabled } }));
+    if (req.url === '/v1/me') return res.end(JSON.stringify({ capabilities: { version: 1, checklists: enabled, email_design: enabled } }));
     sent.push([req.url, JSON.parse(raw)]);
     if (req.url === '/v1/email/send') return res.writeHead(202).end(JSON.stringify({ message_id: 'release' }));
     res.end(JSON.stringify({ items: [{ id: 'doc_4', state: 'done' }] }));
@@ -91,11 +91,15 @@ test('CLI sends an owner checklist and reads its saved decisions using the same 
   await assert.rejects(cli(...args, '--recipient-id', 'foreign'), /verified owner/);
   await assert.rejects(cli(...args, '--channel', 'team'), /verified owner/);
   await assert.rejects(cli('checklist-status'), /task IDs/);
-  await cli(...args);
+  const design = { brand: 'Studio', accent: '#552244' };
+  const style = join(folder, 'style.json');
+  await writeFile(style, JSON.stringify(design));
+  await assert.rejects(cli(...args, '--design', style, '--channel', 'team'), /verified owner/);
+  await cli(...args, '--design', style);
   const result = await cli('checklist-status', 'doc_4', 'doc_5');
   assert.equal(JSON.parse(result.stdout).items[0].state, 'done');
   assert.deepEqual(sent, [
-    ['/v1/email/send', { subject: 'Review', content: 'Review these edits.', format: 'markdown', idempotency_key: 'r4', checklist }],
+    ['/v1/email/send', { subject: 'Review', content: 'Review these edits.', format: 'markdown', idempotency_key: 'r4', checklist, design }],
     ['/v1/email/checklist/status', { ids: ['doc_4', 'doc_5'] }],
   ]);
 });

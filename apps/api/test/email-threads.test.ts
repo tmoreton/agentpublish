@@ -237,8 +237,10 @@ test('a release agent can discover, publish and read checklists across MCP and R
   t.after(() => client.close());
   const tools = (await client.listTools()).tools;
   assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.checklist);
+  assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.design);
   assert.ok(tools.some(x => x.name === 'get_checklist_status'));
   const body = { subject: 'Release readiness', content: 'Review the build.', idempotency_key: uid(),
+    design: { brand: 'Delivery', accent: '#873215' },
     checklist: { items: [{ id: 'build_12', label: 'Review failed checks' }], timezone: 'Europe/London' } };
   const send = (args: Record<string, unknown>) => client.callTool({ name: 'send_email_to_me', arguments: args });
   assert.equal((await send({ ...body, channel: 'shared' })).isError, true);
@@ -248,6 +250,45 @@ test('a release agent can discover, publish and read checklists across MCP and R
   const args = { ids: ['build_12'] };
   const status = await client.callTool({ name: 'get_checklist_status', arguments: args });
   assert.deepEqual(status.structuredContent, await call('/v1/email/checklist/status', args));
+});
+
+test('owner email designs are per message, safe, and work with or without tasks', async t => {
+  process.env.SES_FROM = 'bot@example.test';
+  t.after(() => { delete process.env.SES_FROM; });
+  const { call, deliver } = await fixture(t);
+  const send = '/v1/email/send';
+  const design = { brand: 'Field & Studio', tagline: 'Operations', heading_font: 'serif',
+    ink: '#132333', accent: '#243254', background: '#f8fafb', divider: '#ddeeff' };
+  const body = { subject: 'My report · 2026-12-18', content: 'Release check', design, idempotency_key: uid() };
+  assert.equal((await call('/v1/me')).capabilities.email_design, true);
+  for (const change of [{ brand: '<img>' }, { accent: '#123456;display:none' }, { accent: '#ffffff' },
+    { heading_font: 'url(x)' }, { html: '<style>' }, { background: '#000000' }])
+    await call(send, { ...body, design: { ...design, ...change } }, 400);
+  await call(send, { ...body, channel: uid() }, 403);
+  const { message_id } = await call(send, body, 202);
+  await call(send, { ...body, design: { ...design, brand: 'Changed' } }, 409);
+  const plain = (await deliver(message_id)).mail;
+  assert.match(plain.html!, /Field &amp; Studio/);
+  assert.equal(plain.amp, undefined);
+  const checklist = { items: [{ id: 'release', label: 'Review changes' }] };
+  for (const styled of [true, false]) {
+    const { message_id } = await call(send, { ...body, design: styled ? design : undefined,
+      idempotency_key: uid(), checklist }, 202);
+    const { mail } = await deliver(message_id);
+    for (const markup of [mail.html!, mail.amp!]) {
+      if (styled) {
+        assert.match(markup, /Field &amp; Studio/);
+        assert.match(markup, /Georgia,serif/);
+        assert.match(markup, /Friday, December 18, 2026/);
+        assert.match(markup, /#243254/);
+      } else {
+        assert.doesNotMatch(markup, /Field &amp; Studio|#243254/);
+        assert.match(markup, /background:#fff;color:#000/);
+      }
+      assert.match(markup, /Manage checklist/);
+    }
+    assert.match(mail.amp!, /type="checkbox"[\s\S]+name="choice"[\s\S]+>Save<\/button>/);
+  }
 });
 
 test('owner checklist shares versioned actions across AMP, signed-in report and later digests', async t => {

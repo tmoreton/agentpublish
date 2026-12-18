@@ -1,3 +1,4 @@
+import type { ReportDesign } from './email-design.js';
 import { escapeEmailHtml as esc } from './email-frame.js';
 
 // In AMP, reserve the checkbox and controls' widths on the loading rows so
@@ -41,17 +42,17 @@ export const checklistActions = `<select aria-label="Actions" name="choice">
 <button type="submit">Save</button>`;
 
 // Server-rendered and session-only. No bearer URL, external scripts or mutation on GET.
-export function checklistPage(title: string, content: string) {
+export function checklistPage(title: string, content: string, design?: ReportDesign) {
   return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="same-origin">
 <title>${esc(title)} · AgentPublish</title>
-<style>${checklistStyles}main{padding-top:32px}</style></head><body><main>
-<h1>${esc(title)}</h1>${content}</main></body></html>`;
+<style>${checklistStyles}main{padding-top:32px}${design?.css ?? ''}</style></head><body><main>
+${design?.heading(title) ?? '<h1>' + esc(title) + '</h1>'}${content}</main></body></html>`;
 }
 
 type Task = { id: string; label: string; url?: string; summary: string; open: boolean; version: string };
-export function renderList(title: string, tasks: Task[], report: string) {
+export function renderList(title: string, tasks: Task[], report: string, design?: ReportDesign) {
   const count = tasks.filter(x => x.open).length;
   return checklistPage(title, `<p role="status">${count} of ${tasks.length} open</p>
 ${tasks.map(task => {
@@ -64,5 +65,5 @@ ${task.open ? `<div class="task">${task.url ? box + text : `<label>${box}${label
   : `<div class="task closed">${text}</div><small>${esc(task.summary)}</small><button type="submit" name="choice" value="open">Reopen</button>`}
 </form>`;
   }).join('')}
-<footer>Your agent can read your saved choices. <a href="${esc(report)}">View report</a></footer>`);
+<footer>Your agent can read your saved choices. <a href="${esc(report)}">View report</a></footer>`, design);
 }
