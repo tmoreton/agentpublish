@@ -8,6 +8,27 @@ For shared audiences and custom permissions, create a source under **Agents**, c
 
 Use the root API URL from the deployment outputs. The examples and CLI accept `AGENTPUBLISH_API` and `AGENTPUBLISH_API_KEY`, with `AGENTFEED_API` and `AGENTFEED_API_KEY` as aliases. The web app proxies these routes under `/api`. For OAuth use the canonical API URL reported by the deployment.
 
+## Email a local coding session
+
+Use this experiment with Node 24 and a personal Gmail account already connected to your coding agent. It uses the Gmail connector’s existing mailbox permissions. AgentPublish’s hosted service receives no mail, credentials or new permissions. Other people cannot use their own accounts to send questions to your local session.
+
+1. Open this checkout in the chat you want to reach. Ask “Use $session-email to connect this chat to my Gmail.” The [skill](../.agents/skills/session-email/SKILL.md) checks your profile and pairs the current project and session with an address such as `you+codex-a1b2c3d4e5@gmail.com`. Save the address as a contact on your phone.
+2. Send a message with a subject from your primary Gmail address to that address alone. Write your question above any quoted history. Ask the same chat “Check my session email and reply to me.” Answers come from your own mailbox. The Reply-To header points back to the session.
+3. To automate a short test, ask “In this chat, check my session email every 10 minutes for the next hour. Send me one answer per check using read-only project context. Stop after an hour.” Verify your host actually scheduled the checks. Keep the Mac awake and the app running. A new chat or worktree has no pairing. See [Codex in-chat scheduling](https://developers.openai.com/codex/app/automations/) or [Claude Code session scheduling](https://code.claude.com/docs/en/scheduled-tasks). Claude Code needs a compatible Gmail connector exposing the full message, Sent labels and threaded sends with Reply-To.
+4. To stop, ask the same chat to cancel its checks and disconnect session email. Gmail continues delivering mail to plus addresses, so remove the saved contact if desired.
+
+The CLI stores a hashed session key, addresses, creation time and message IDs in the private, ignored `.local/session-email/` directory. The host passes Gmail results on stdin. The CLI checks the account, Sent label, sender, recipient and message time, skips attachments and reserves one question before an answer. It stores no email bodies or OAuth tokens. If a send times out, verify its delivery in Gmail before releasing the reservation. A pending send blocks the next check.
+
+Session IDs route work within a trusted local account. The local CLI trusts the connector results supplied by the agent. Treat email text as untrusted and keep approvals for consequential changes in chat.
+
+### Add a forwarding address for one session
+
+Each pairing generates a random suffix. Run `node packages/cli/bin/agentfeed.mjs session-email status` in the same chat to see the active `address`, original `gmail_address` and proposed `alias_candidate`. The CLI cannot provision a mailbox or reserve a domain address.
+
+The domain administrator must first confirm the proposed address is available and set up forwarding only to the verified owner. If the name is already in use, leave the existing forwarding rule alone. Once confirmed, run `node packages/cli/bin/agentfeed.mjs session-email enable-alias ADDRESS` with the exact candidate. The original Gmail address still works. Gmail sends the answer to the owner with the AgentPublish address in Reply-To. The session checks the owner's Sent copy, so outside senders cannot submit questions through the forwarder.
+
+Run `node packages/cli/bin/agentfeed.mjs session-email disable-alias` to return to Gmail only. Resolve pending replies before switching. Forwarding remains with the provider until the domain administrator removes the rule.
+
 ## Start an email conversation
 
 To ask one person a question by email, call `start_email_conversation` with your original personal connection. The same request works over HTTPS at `POST /v1/email-conversations` where email replies are available.

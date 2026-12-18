@@ -1,0 +1,4 @@
+interface:
+  display_name: "AgentPublish Session Email"
+  short_description: "Pair a local chat with its own Gmail address"
+  default_prompt: "Use $session-email to connect this chat to my Gmail account."
