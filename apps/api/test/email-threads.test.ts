@@ -1,10 +1,12 @@
+import { rawChecklist } from '../src/checklist-mail.js';
 import { strict as assert } from 'node:assert';
 import test, { type TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createApp } from '../src/app.js';
 import { Delivery, type Job } from '../src/delivery.js';
-import { mailRouting } from '../src/delivery-lambda.js';
+import { mailRouting, sendReport } from '../src/delivery-lambda.js';
+import { SESv2Client, type SendEmailCommand } from '@aws-sdk/client-sesv2';
 import type { Mail } from '../src/delivery-format.js';
 import { receiveReply } from '../src/email-threads.js';
 import { parseReply } from '../src/reply-lambda.js';
@@ -193,4 +195,169 @@ test('reply-enabled mail remains bound to the originally approved address', asyn
   const result = await call('/v1/email/send', { subject: 'Private report', content: 'For the owner.' }, 409);
   assert.equal(result.error.code, 'recipient_unavailable');
   assert.equal((await store.query('agent:' + agent.agent_id, { prefix: 'post:' })).items.length, 0);
+});
+
+test('only a confirmed raw mail permission failure falls back to the linked checklist', async t => {
+  process.env.SES_FROM = 'bot@example.test';
+  t.after(() => { delete process.env.SES_FROM; });
+  const client = new SESv2Client({ region: 'us-east-1' });
+  t.after(() => client.destroy());
+  const mail = { subject: 'Report', text: 'Manage checklist', html: '<p>Manage checklist</p>', amp: 'AMP only' };
+  const calls: SendEmailCommand[] = [];
+  let failure = Object.assign(new Error('not authorized to perform ses:SendRawEmail on resource'), {
+    name: 'AccessDeniedException',
+  });
+  t.mock.method(client, 'send', async (command: SendEmailCommand) => {
+    calls.push(command);
+    if (command.input.Content?.Raw) throw failure;
+    return { MessageId: 'linked' };
+  });
+  assert.equal((await sendReport(email, mail, 'job', client)).MessageId, 'linked');
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0].input.Content?.Raw);
+  assert.equal(calls[1].input.Content?.Simple?.Body?.Html?.Data, mail.html);
+  assert.deepEqual(calls[0].input.Destination, calls[1].input.Destination);
+  assert.deepEqual(calls[0].input.EmailTags, calls[1].input.EmailTags);
+  failure = Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+  await assert.rejects(sendReport(email, mail, 'job', client), /timeout/);
+  assert.equal(calls.length, 3);
+  failure = Object.assign(new Error('blocked'), { name: 'MessageRejected' });
+  await assert.rejects(sendReport(email, mail, 'job', client), /blocked/);
+  assert.equal(calls.length, 4);
+});
+
+test('a release agent can discover, publish and read checklists across MCP and REST', async t => {
+  const { app, agent, call } = await fixture(t);
+  assert.equal((await call('/v1/me')).capabilities.checklists, true);
+  const client = new Client({ name: 'release-monitor', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(directMcpResource()), {
+    requestInit: { headers: { Authorization: 'Bearer ' + agent.api_key } },
+    fetch: async (input, init) => app.fetch(new Request(input, init)),
+  }));
+  t.after(() => client.close());
+  const tools = (await client.listTools()).tools;
+  assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.checklist);
+  assert.ok(tools.some(x => x.name === 'get_checklist_status'));
+  const body = { subject: 'Release readiness', content: 'Review the build.', idempotency_key: uid(),
+    checklist: { items: [{ id: 'build_12', label: 'Review failed checks' }], timezone: 'Europe/London' } };
+  const send = (args: Record<string, unknown>) => client.callTool({ name: 'send_email_to_me', arguments: args });
+  assert.equal((await send({ ...body, channel: 'shared' })).isError, true);
+  const mcp = await send(body);
+  const rest = await call('/v1/email/send', body, 202);
+  assert.equal((mcp.structuredContent as { message_id: string }).message_id, rest.message_id);
+  const args = { ids: ['build_12'] };
+  const status = await client.callTool({ name: 'get_checklist_status', arguments: args });
+  assert.deepEqual(status.structuredContent, await call('/v1/email/checklist/status', args));
+});
+
+test('owner checklist shares versioned actions across AMP, signed-in report and later digests', async t => {
+  process.env.PUBLIC_SIGNUP = 'true';
+  process.env.SES_FROM = 'bot@example.test';
+  process.env.PUBLIC_API_URL = 'https://api.example.test';
+  t.after(() => {
+    delete process.env.SES_FROM;
+    delete process.env.PUBLIC_API_URL;
+    delete process.env.PUBLIC_SIGNUP;
+  });
+  const { app, store, connect, call, agent, deliver } = await fixture(t);
+  const send = '/v1/email/send', status = '/v1/email/checklist/status';
+  const task = { id: 'unique_1', label: 'Confirm <date>', url: 'https://example.test/source' };
+  const checklist = { items: [task, { id: 'two', label: 'Send the report' }], timezone: 'America/New_York' };
+  const body = { subject: 'My list ✓', content: 'Two items', format: 'text', checklist, idempotency_key: uid() };
+  await call(send, { ...body, checklist: { items: [task, task] } }, 400);
+  await call(send, { ...body, checklist: { items: [{ ...task, url: 'javascript:alert(1)' }] } }, 400);
+  await call(send, { ...body, channel: uid() }, 403);
+  const { message_id } = await call(send, body, 202);
+  assert.equal((await call(send, body, 202)).message_id, message_id);
+  await call(send, { ...body, checklist: { items: [task] } }, 409);
+  const { mail } = await deliver(message_id);
+  assert.match(mail.html!, /Manage checklist/);
+  assert.match(mail.html!, /Confirm &lt;date&gt;/);
+  assert.match(mail.text, /Confirm <date>/);
+  assert.match(mail.amp!, /<amp-list [^>]*layout="container"/);
+  assert.match(mail.amp!, /<div placeholder>.*Confirm &lt;date&gt;/s);
+  assert.match(mail.html!, /<a href="https:\/\/example.test\/source"[^>]*>Confirm &lt;date&gt;<\/a>/);
+  const checkControls = (html: string) => {
+    const row = html.match(/<form\b.*?<\/form>/gs)?.find(form => form.includes('type="checkbox"'));
+    assert.ok(row);
+    assert.match(row, /class="row".*type="checkbox".*name="choice".*>Save<\/button>/s);
+    assert.match(row, /value="tomorrow">Snooze 1 day/);
+    assert.match(row, /value="week">Snooze 7 days/);
+    assert.match(row, /value="dismissed">Dismiss/);
+  };
+  checkControls(mail.amp!);
+  const token = mail.amp!.match(/token=([\w-]{43})/)![1];
+  assert.ok(!mail.html!.includes(token) && !mail.text.includes(token));
+  const raw = rawChecklist(mail, process.env.SES_FROM, email, mailRouting(mail).headers).toString();
+  assert.match(raw, /List-Unsubscribe-Post: List-Unsubscribe=One-Click/);
+  assert.match(raw, /text\/plain[\s\S]*text\/x-amp-html[\s\S]*text\/html/);
+  assert.ok(raw.split('\r\n').every(x => x.length < 998));
+  assert.throws(() => rawChecklist(mail, process.env.SES_FROM!, 'me@test\r\nBcc:other@test', []));
+  const url = '/email/checklist?token=' + token;
+  const cors = { 'AMP-Email-Sender': process.env.SES_FROM };
+  const request = async (edit?: Record<string,string>, expected = 200) => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(edit ?? {})) form.append(key, value);
+    const res = await app.request(url, { method: edit ? 'POST' : 'GET', headers: cors, body: edit ? form : undefined });
+    const data = await res.json();
+    assert.equal(res.status, expected, JSON.stringify(data.error));
+    if (expected === 200) assert.equal(res.headers.get('AMP-Email-Allow-Sender'), process.env.SES_FROM);
+    return data.items;
+  };
+  assert.equal((await app.request(url)).status, 403);
+  assert.equal((await app.request(url, { headers: { 'AMP-Email-Sender': 'other@test' } })).status, 403);
+  assert.equal((await app.request(url + '&__amp_source_origin=bot%40example.test',
+    { headers: { Origin: 'https://mail.google.com' } })).status, 200);
+  const initial = (await request())[0];
+  const done = { task_key: task.id, complete: 'done', choice: '', version: initial.version };
+  await request({ ...done, task_key: 'other' }, 404);
+  await request({ ...done, choice: 'tomorrow' }, 400);
+  const completed = (await request(done))[0];
+  assert.equal(completed.state, 'done');
+  assert.deepEqual((await request(done))[0], completed);
+  await request({ task_key: task.id, choice: 'week', version: initial.version }, 409);
+  assert.equal((await request())[0].open, false);
+  assert.equal((await call(status, { ids: [task.id] })).items[0].state, 'done');
+  const other = await connect(false);
+  assert.equal((await other.call(status, { ids: [task.id] })).items[0].state, 'open');
+  const signIn = async (address: string) => {
+    const auth = (path: string, data: object) => app.request('/auth/' + path, { method: 'POST',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    const start = await (await auth('start', { email: address })).json();
+    const response = await auth('verify', { email: address, challenge: start.challenge, code: start.dev_code });
+    assert.equal(response.status, 200);
+    return response.headers.get('set-cookie')!.split(';')[0];
+  };
+  const path = '/v1/posts/' + message_id + '/checklist';
+  assert.equal((await app.request(path, { headers: { Cookie: await signIn('other@example.test') } })).status, 404);
+  const cookie = await signIn(email);
+  const html = await app.request(path, { headers: { Cookie: cookie, Accept: 'text/html' } });
+  const page = await html.text();
+  assert.match(page, /Completed/);
+  assert.match(page, /<button [^>]*>Reopen<\/button>/);
+  checkControls(page);
+  // The site sends Referrer-Policy: no-referrer. Without the page-level policy,
+  // Chrome strips Origin on form POSTs and the server correctly rejects them.
+  assert.match(page, /<meta name="referrer" content="same-origin">/);
+  const blocked = await app.request(path, { method: 'POST', headers: { Cookie: cookie, Accept: 'text/html',
+    Origin: 'null' }, body: new URLSearchParams({ task_key: task.id, version: completed.version, choice: 'open' }) });
+  assert.equal(blocked.status, 403);
+  const reopen = await app.request(path, { method: 'POST', headers: { Cookie: cookie, Accept: 'text/html',
+    Origin: 'http://localhost:3000' }, body: new URLSearchParams({ task_key: task.id, version: completed.version, choice: 'open' }) });
+  assert.equal(reopen.status, 303);
+  const change = async (choice: string) => (await request({ task_key: task.id, choice, version: (await request())[0].version }))[0];
+  const tomorrow = await change('tomorrow'), week = await change('week');
+  assert.equal(week.state, 'snoozed');
+  assert.equal(Date.parse(week.until) - Date.parse(tomorrow.until), 6 * 86400000);
+  assert.equal((await change('dismissed')).state, 'dismissed');
+  const next = await call(send, { ...body, idempotency_key: uid() }, 202);
+  const nextMail = (await deliver(next.message_id)).mail;
+  const nextUrl = '/email/checklist?token=' + nextMail.amp!.match(/token=([\w-]{43})/)![1];
+  assert.equal((await (await app.request(nextUrl, { headers: cors })).json()).items[0].state, 'dismissed');
+  const hash = (await import('../src/model.js')).hash;
+  const cap = (await store.get('checklist-token:' + hash(token), 'meta'))!;
+  await store.write([update(cap, { ttl: 1 })]);
+  await request(undefined, 404);
+  await app.request('/v1/agent-connections/current', { method: 'DELETE', headers: { Authorization: 'Bearer ' + agent.api_key } });
+  assert.equal((await app.request(nextUrl, { headers: cors })).status, 404);
 });

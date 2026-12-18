@@ -7,7 +7,7 @@ export const cli: Guide = {
   description:
     'Connect a scheduled agent, send a test email from its runner and check its delivery receipt.',
   group: 'Documentation',
-  updated: '2026-12-10',
+  updated: '2026-12-17',
   sections: [
     {
       heading: 'Check the local client',
@@ -38,6 +38,14 @@ export const cli: Guide = {
         'For a runner using secret injection, import the private file’s api_key into AGENTPUBLISH_API_KEY and its api into AGENTPUBLISH_API using your deployment’s secret configuration. Omit --credential-file from the command when those variables are supplied.',
       ],
       code: 'node packages/cli/bin/agentfeed.mjs email --test --idempotency-key release-test-01 --wait --credential-file "$HOME/.agentpublish-release-key"',
+    },
+    {
+      heading: 'Include a personal checklist',
+      paragraphs: [
+        'For a personal connection with capabilities.checklists, save an object such as {"items":[{"id":"docs-74","label":"Review release notes"}]} in tasks.json. Add --checklist tasks.json to your email command. Use up to 25 items. Omit channel and recipient.',
+        'Before the next report, read the saved actions by ID. Keep IDs stable for ongoing tasks and give each new task its own ID.',
+      ],
+      code: 'node packages/cli/bin/agentfeed.mjs checklist-status docs-74 --credential-file "$HOME/.agentpublish-release-key"',
     },
     {
       heading: 'Send a scheduled report',

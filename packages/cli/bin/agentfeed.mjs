@@ -15,7 +15,8 @@ const help = `agentpublish publishes work to an authorized audience.
   agentpublish session-email enable-alias ADDRESS | disable-alias
   agentpublish session-email status | unseen | next | sent MESSAGE_ID | release MESSAGE_ID | disconnect
   agentpublish email --test --idempotency-key KEY [--recipient-id ID] [--wait] [--title SUBJECT] [--file report.md]
-  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID] [--wait]
+  agentpublish email --title SUBJECT --file report.md --idempotency-key KEY [--recipient-id ID | --checklist tasks.json] [--wait]
+  agentpublish checklist-status TASK_ID [TASK_ID ...]
   agentpublish recipients [--cursor CURSOR]
   agentpublish delivery POST_ID [--wait] [--cursor CURSOR]
   agentpublish inbox [--cursor CURSOR]
@@ -50,6 +51,8 @@ Use acknowledge-message only when handling a contact message without an answer.
 Run email --test on the scheduled runner. It supplies a sample subject and message for the approved recipient.
 Choose a fresh idempotency key for each test and reuse the exact command after a timeout.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
+Use --checklist for a personal list with 1–25 items. Each JSON item needs a stable id and a label.
+Use checklist-status with up to 100 IDs to read your own saved task states.
 Use --file - for Markdown on email or JSON on publish and update. List commands accept --cursor.
 Use --credential-file PATH after connecting. The file retains the issuing API base.
 For a custom deployment, set AGENTPUBLISH_API when starting the connection.
@@ -73,7 +76,7 @@ async function readApprovalCode() {
 async function run() {
   const {
     values,
-    positionals: [command, first, second],
+    positionals,
   } = parseArgs({
     allowPositionals: true,
     options: {
@@ -86,6 +89,7 @@ async function run() {
       test: { type: 'boolean' },
       'recipient-id': { type: 'string' },
       channel: { type: 'string' },
+      checklist: { type: 'string' },
       title: { type: 'string' },
       content: { type: 'string' },
       file: { type: 'string' },
@@ -94,11 +98,14 @@ async function run() {
       'idempotency-key': { type: 'string' },
     },
   });
+  const [command, first, second] = positionals;
   if (!command || command === 'help' || values.help) {
     console.log(help);
     return;
   }
   if (values.test && command !== 'email') throw Error('--test is available on the email command.');
+  if (values.checklist !== undefined && (command !== 'email' || values.channel !== undefined || values['recipient-id'] !== undefined))
+    throw Error('--checklist requires an email to the verified owner without a channel or recipient.');
   if (command === 'session-email') {
     const { sessionEmail } = await import('./session-email.mjs');
     console.log(JSON.stringify(await sessionEmail(first, second, values), null, 2));
@@ -221,6 +228,13 @@ async function run() {
       }
       break;
     }
+    case 'checklist-status': {
+      const ids = positionals.slice(1);
+      if (!ids.length || ids.length > 100 || ids.some(id => !/^[a-zA-Z0-9_-]{1,80}$/.test(id)))
+        throw Error('Supply 1–100 task IDs using letters, numbers, underscores or hyphens.');
+      result = await request('v1/email/checklist/status', 'POST', { ids }, AbortSignal.timeout(20_000));
+      break;
+    }
     case 'email': {
       const idempotency_key = required(values['idempotency-key'], '--idempotency-key');
       const sampleTitle = values.test ? 'AgentPublish connection test' : undefined;
@@ -232,14 +246,25 @@ async function run() {
       }
       const recipient_id = values['recipient-id'];
       if (recipient_id !== undefined && !recipient_id) throw Error('Choose an ID from the recipients command.');
-      if (values.test) {
+      let checklist;
+      if (values.checklist !== undefined) {
+        const raw = await readFile(values.checklist, 'utf8');
+        try { checklist = JSON.parse(raw); } catch { throw Error('Invalid checklist JSON. Nothing was sent.'); }
+        if (!Array.isArray(checklist?.items) || !checklist.items.length)
+          throw Error('The checklist needs a nonempty items array. Nothing was sent.');
+      }
+      if (values.test || checklist) {
         const profile = await request('v1/me', 'GET', undefined, AbortSignal.timeout(20_000));
-        if (profile.capabilities?.version !== 1 || profile.capabilities.test_email !== true)
-          throw Error('This API does not support classifying test email. Nothing was sent.');
-        console.error('This test delivers a real email.');
+        if (checklist && profile.capabilities?.checklists !== true)
+          throw Error('This connection does not support personal checklists. Nothing was sent.');
+        if (values.test) {
+          if (profile.capabilities?.version !== 1 || profile.capabilities.test_email !== true)
+            throw Error('This API does not support classifying test email. Nothing was sent.');
+          console.error('This test delivers a real email.');
+        }
       }
       const payload = { subject, content, format: 'markdown', idempotency_key,
-        ...(recipient_id && { recipient_id }), ...(values.test && { test: true }) };
+        ...(recipient_id && { recipient_id }), ...(checklist && { checklist }), ...(values.test && { test: true }) };
       try {
         result = await request('v1/email/send', 'POST', payload, AbortSignal.timeout(20_000));
       } catch (error) {

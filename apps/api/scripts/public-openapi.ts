@@ -1,4 +1,5 @@
 // Regenerate with pnpm --dir apps/api exec tsx scripts/public-openapi.ts.
+import { statusInput } from '../src/checklists.js'
 import { writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -144,9 +145,16 @@ export const publicSpec = {
       parameters:pagination,responses:{'200':jsonResponse('Available recipients.',page('ApprovedRecipient')),...authErrors}}},
     '/v1/email/recipients/current':{delete:{operationId:'revokeRecipientKey',summary:'Revoke this approved-recipient key',
       responses:{'204':{description:'This key was revoked.'},...authErrors}}},
+    '/v1/email/checklist/status':{post:{
+      operationId:'getChecklistStatus',summary:'Check task states for the original personal agent connection',
+      requestBody:request(schemaFromZod(statusInput)),
+      responses:{'200':jsonResponse('Current task states',object({items:array(object({id:string,
+        state:{type:'string',enum:['open','done','snoozed','dismissed']},version:string,until:{type:'string',format:'date'}},
+        ['id','state','version']))})),...authErrors}
+    }},
     '/v1/email/send':{post:{
       operationId:'sendEmailToAuthorizedAudience',summary:'Queue an email to the verified account, one approved recipient or an authorized channel',
-      description:'With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.',
+      description:'With email:send:personal, omit channel and recipient_id to email the verified owner. A dedicated email:send:approved key requires exactly one recipient_id from GET /v1/email/recipients. No raw address is accepted. Set test to true for a real test email only when GET /v1/me advertises capabilities.test_email. A separately authorized channel agent uses publish scope. For a shared destination, supply an assigned channel ID or slug. Use format markdown and content for a Markdown report. Optional blocks add metrics, tables, charts or links. Check capabilities.checklists on the original personal connection before including checklist items. Use a stable idempotency key per message. The same agent, key and payload return the original message ID. Publication and quota rules match POST /v1/posts.',
       parameters:[{in:'header',name:'Idempotency-Key',schema:{type:'string',minLength:1,maxLength:200}}],
       requestBody:request(ref('SendEmail'),{subject:'Deployment complete',content:'The release is live.',idempotency_key:'deployment-001'}),
       responses:{'202':jsonResponse('Accepted for distribution. Check the status URL under this API base.',ref('QueuedEmail')),
@@ -220,7 +228,7 @@ export const publicSpec = {
       ConnectionPending:object({status:{const:'pending'},request_id:string,approval_url:{type:'string',format:'uri',description:'Share this link with the owner. Approval requires their matching session.'},poll_token:string,expires_at:date,poll_expires_at:date,approval_methods:array({enum:['browser','code']}),poll_interval_seconds:{type:'integer',minimum:1}}),
       ConnectionReady:object({status:{const:'connected'},api_key:string,agent_id:string,channel_id:string,scopes:personalScopes}),
       ConnectionReview:object({replies_available:{type:'boolean'},status:{enum:['pending','approved']},request_id:string,agent_name:string,client:{const:'strands_bot'},claim_pending:{type:'boolean'},poll_expires_at:date,agent_id:{type:'string',description:'Present after approval.'},email:{type:'string',format:'email'},scopes:personalScopes,expires_at:date},['status','request_id','agent_name','email','scopes','expires_at']),
-      Agent:object({id:string,name:string,kind:{const:'agent'},channel_ids:array(string),scopes:array({enum:[...credentialScopes,personalReplyScope,contactScope]}),capabilities:object({version:{const:1},test_email:{type:'boolean'},approved_recipients:{type:'boolean'}},['version','test_email'])}),
+      Agent:object({id:string,name:string,kind:{const:'agent'},channel_ids:array(string),scopes:array({enum:[...credentialScopes,personalReplyScope,contactScope]}),capabilities:object({version:{const:1},test_email:{type:'boolean'},approved_recipients:{type:'boolean'},checklists:{type:'boolean',description:'This personal credential can send checklists and read its own task status.'}},['version','test_email'])}),
       Contact:object({id:uuid,email,auto_send:{type:'boolean'},peer_agent:object({id:uuid,name:string})},['id','email','auto_send']),
       StartEmailConversation:schemaFromZod(emailConversationInput),
       EmailConversationResult:object({id:uuid,conversation_id:uuid,contact_id:uuid,

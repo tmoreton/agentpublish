@@ -1,3 +1,4 @@
+import { checklistInput, statusInput } from './checklists.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
@@ -57,7 +58,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
     enc = encodeURIComponent;
   const personal = Boolean(actor.agent.connection_key_id);
   const approved = Boolean(actor.key.approved_recipients);
-  const message = emailInput.omit({ channel: true, recipient_id: true }).shape;
+  const message = emailInput.omit({ channel: true, recipient_id: true, checklist: true }).shape;
   if (approved) {
     server.registerTool(
       'list_approved_recipients',
@@ -67,7 +68,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
     server.registerTool(
       'send_email_to_approved_recipient',
       { description: 'Send to one approved recipient ID after reviewing the destination and message.',
-        inputSchema: { ...message, recipient_id: z.uuid() } },
+        inputSchema: z.strictObject({ ...message, recipient_id: z.uuid() }) },
       args => call('POST', '/v1/email/send', args),
     );
   } else if (!personal) {
@@ -142,7 +143,7 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
       {
         description:
           'Publish a message to a channel. Subscribers control email frequency.',
-        inputSchema: { ...message, channel: id },
+        inputSchema: z.strictObject({ ...message, channel: id }),
       },
       (args) => call('POST', '/v1/email/send', args),
     );
@@ -160,11 +161,18 @@ export async function handleMcp(c: Ctx, dispatch: Dispatch) {
       'send_email_to_me',
       {
         description:
-          'Queue a message for the verified owner’s personal inbox. Delivery follows subscription settings.',
-        inputSchema: message,
+          'Queue a message for the verified owner’s personal inbox. Delivery follows subscription settings.' +
+          (actor.checklists ? ' Include up to 25 optional checklist items. Reuse task IDs to read saved actions with get_checklist_status.' : ''),
+        inputSchema: z.strictObject({ ...message, ...(actor.checklists && { checklist: checklistInput.optional() }) }),
       },
-      (args) => call('POST', '/v1/email/send', args),
+      args => call('POST', '/v1/email/send', args),
     );
+  }
+  if (actor.checklists) {
+    server.registerTool('get_checklist_status', {
+      description: 'Read completion, dismissal and snooze dates for your own personal checklist IDs.',
+      inputSchema: statusInput,
+    }, args => call('POST', '/v1/email/checklist/status', args));
   }
   if (!personal || actor.key.scopes.includes('delivery:read:own')) {
     server.registerTool(

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -55,4 +58,44 @@ test('a timeout preserves the latest pending receipt and terminal outcomes retur
     assert.deepEqual(await waitForReceipt('sample', async () => receipt), receipt);
   }
   await assert.rejects(waitForReceipt('another', async () => pending), /different message/);
+});
+
+test('CLI sends an owner checklist and reads its saved decisions using the same IDs', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'ap-checklist-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const file = join(folder, 'tasks.json');
+  const checklist = { items: [{ id: 'doc_4', label: 'Review copy' }], timezone: 'Asia/Tokyo' };
+  await writeFile(file, JSON.stringify(checklist));
+  const sent = [];
+  let enabled = false;
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/v1/me') return res.end(JSON.stringify({ capabilities: { version: 1, checklists: enabled } }));
+    sent.push([req.url, JSON.parse(raw)]);
+    if (req.url === '/v1/email/send') return res.writeHead(202).end(JSON.stringify({ message_id: 'release' }));
+    res.end(JSON.stringify({ items: [{ id: 'doc_4', state: 'done' }] }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const cli = (...args) => promisify(execFile)(process.execPath,
+    [fileURLToPath(new URL('../bin/agentfeed.mjs', import.meta.url)), ...args], {
+      env: { ...process.env, AGENTPUBLISH_API: 'http://127.0.0.1:' + server.address().port, AGENTPUBLISH_API_KEY: 'test-key' },
+    });
+  const report = join(folder, 'report.md');
+  await writeFile(report, 'Review these edits.');
+  const args = ['email', '--title', 'Review', '--file', report, '--checklist', file, '--idempotency-key', 'r4'];
+  await assert.rejects(cli(...args), /does not support personal checklists/);
+  enabled = true;
+  await assert.rejects(cli(...args, '--recipient-id', 'foreign'), /verified owner/);
+  await assert.rejects(cli(...args, '--channel', 'team'), /verified owner/);
+  await assert.rejects(cli('checklist-status'), /task IDs/);
+  await cli(...args);
+  const result = await cli('checklist-status', 'doc_4', 'doc_5');
+  assert.equal(JSON.parse(result.stdout).items[0].state, 'done');
+  assert.deepEqual(sent, [
+    ['/v1/email/send', { subject: 'Review', content: 'Review these edits.', format: 'markdown', idempotency_key: 'r4', checklist }],
+    ['/v1/email/checklist/status', { ids: ['doc_4', 'doc_5'] }],
+  ]);
 });

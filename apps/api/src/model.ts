@@ -394,7 +394,10 @@ export async function authenticateAgent(store: Store, token: string, expectedRes
   const granted = !grant ? scopes : scopes.filter(scope =>
     (scope !== personalReplyScope || grant.reply_epoch === agent.reply_epoch) &&
     (scope !== contactScope || grant.contact_epoch === agent.contact_epoch));
-  return { agent, workspace, key: { ...key, scopes: granted } as Row };
+  // Checklist edits verify the original stored credential. A legacy publish
+  // alias can send plain reports but cannot authorize an interactive delivery.
+  const checklists = originalConnection(agent, key) && granted.includes('delivery:read:own');
+  return { agent, workspace, checklists, key: { ...key, scopes: granted } as Row };
 }
 export async function bearer(c: Ctx) {
   const cached = c.get('agentActor');
@@ -419,6 +422,7 @@ export async function bearer(c: Ctx) {
       // opening email to an arbitrary address by itself.
       if (!originalConnection(actor.agent, actor.key)) denied();
     } else if (method === 'POST' && path === '/v1/email/send') scope(actor.key, 'email:send:personal');
+    else if (method === 'POST' && path === '/v1/email/checklist/status') scope(actor.key, 'delivery:read:own');
     else if (method === 'GET' && /^\/v1\/posts\/[^/]+\/delivery-status$/.test(path))
       scope(actor.key, 'delivery:read:own');
     else if ((method === 'GET' && (path === '/v1/email/inbox' || /^\/v1\/email\/threads\/[^/]+$/.test(path))) ||
