@@ -15,7 +15,7 @@ export function EmailReplyPermission({ checked, disabled, onChange, settings = f
         Let this agent read and answer my email replies
       </label>
       <p id={help} className="ap-note">
-        This shares the text you send in reply to new individual emails from this agent. Your inbox stays private.
+        Only text replies to new personal emails from this agent are shared. Your inbox stays private.
         {settings && checked && ' Turning this off closes existing email threads for the agent.'}
       </p>
     </div>

@@ -13,6 +13,7 @@ import { api, postUrl, timeLabel } from '../lib/api'
 import type { Agent, Channel, Post } from '../lib/types'
 import { Empty, Field, Notice, PageEnd, useAction, usePages } from './ui'
 import { scheduledSetupUrl } from './scheduled-connection'
+import { FirstReport } from './first-report'
 
 export function PostRow({ post, workspace }: { post: Post; workspace: string }) {
   const [read, setRead] = useState(!!post.read),
@@ -76,12 +77,14 @@ export function Feed({
   workspace,
   channels,
   agents,
+  ownerEmail,
   canManage,
   go,
 }: {
   workspace: string
   channels: Channel[]
   agents: Agent[]
+  ownerEmail?: string
   canManage: boolean
   go: (view: string) => void
 }) {
@@ -189,6 +192,8 @@ export function Feed({
             'Try another search or clear your filters.'
           ) : saved ? (
             'Bookmark a post to find it here.'
+          ) : ownerEmail && !agents.length ? (
+            <FirstReport email={ownerEmail} />
           ) : canManage ? (
             <>
               {channels.length

@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import { BookOpen, ChevronDown, ChevronRight } from 'lucide-react'
-import { PublicShell, JsonLd } from '../../components/public-site/shell'
+import { AirmailArt, ConnectionShell, PublicShell, JsonLd } from '../../components/public-site/shell'
 import { CodeBlock, CopyButton } from '../../components/public-site/copy'
 import { ConnectPicker } from '../../components/public-site/connect'
 import { firstEmailSteps, isSetupPrompt, onboardingPrompt } from '../../lib/public-site/agent-connection'
@@ -30,7 +30,6 @@ function SectionNav({ guide, isDirectory }: { guide: Guide; isDirectory: boolean
   const links: DocLink[] = isDirectory
     ? directories.filter((entry) => entry.path !== guide.path).map((entry) => ({ label: entry.group, href: href(entry.path) }))
     : [
-        ...(guide.path === '/connect' ? [{ label: 'Setup prompt', href: '#client' }] : []),
         ...(guide.path === '/docs/quickstart' ? [
           { label: 'Prompt for your agent', href: '#agent-prompt' },
           { label: 'Your first email', href: '#first-email' },
@@ -87,6 +86,7 @@ const directoryLinkTitles: Record<string, string> = {
   '/mcp': 'MCP server',
   '/send-email-from-ai-agent': 'Sending email',
   '/pricing': 'Pricing and limits',
+  '/integrations': 'All integrations',
   '/integrations/codex': 'OpenAI Codex',
   '/integrations/claude-code': 'Claude Code',
   '/integrations/chatgpt': 'ChatGPT',
@@ -173,7 +173,6 @@ function GuideSections({ guide }: { guide: Guide }) {
 function GuideBody({ guide }: { guide: Guide }) {
   return (
     <>
-      {guide.path === '/connect' && <ConnectPicker />}
       {guide.path === '/docs/quickstart' ? (
         <>
           <section id="agent-prompt" className="docs-agent-prompt">
@@ -236,7 +235,7 @@ export default async function PublicPage({ params }: PageProps) {
   const parent = sectionHome[guide.group]
   const crumbs = [
     { label: 'Home', path: '/' },
-    ...(!isDirectory && parent !== guide.path
+    ...(!isDirectory && parent !== guide.path && guide.path !== '/connect'
       ? [{ label: guideAt(parent)?.title ?? guide.group, path: parent }]
       : []),
     { label: guide.title, path: guide.path },
@@ -276,10 +275,32 @@ export default async function PublicPage({ params }: PageProps) {
         ]
       : []),
   ]
+  const metadata = <JsonLd value={{ '@context': 'https://schema.org', '@graph': structured }} />
+  if (guide.path === '/connect') {
+    return (
+      <ConnectionShell>
+        {metadata}
+        <header className="apub-connect-heading">
+          <AirmailArt compact />
+          <h1>Connect your agent <em>to email</em></h1>
+          <p>{guide.description}</p>
+        </header>
+        <ConnectPicker>
+          <GuideSections guide={guide} />
+          <nav id="related" className="apub-setup-links" aria-label="Related guides">
+            <a href="/agents.md">Agent instructions</a>
+            {guide.related.map(path => (
+              <a key={path} href={href(path)}>{directoryLinkTitles[path] ?? guideAt(path)?.title ?? path}</a>
+            ))}
+          </nav>
+        </ConnectPicker>
+      </ConnectionShell>
+    )
+  }
   const section = guideAt(parent)
   return (
     <PublicShell path={guide.path}>
-      <JsonLd value={{ '@context': 'https://schema.org', '@graph': structured }} />
+      {metadata}
       <main id="main" className={isDirectory ? 'apub-wrap docs-page docs-index' : 'apub-wrap docs-page'}>
         {!isDirectory && <nav aria-label="Breadcrumb" className="docs-breadcrumbs">
           <ol>

@@ -188,21 +188,21 @@ export class Delivery {
     if (claimed?.lease !== lease) return;
     const actionUrl = origin() + '/connect/approve/#token=' + event.verification_token;
     const agent = connectionEmailName(request.agent_name);
-    const instruction = request.client === 'strands_bot'
-      ? 'Enter the eight-digit connection code in Strands.bot → Connected apps → AgentPublish.'
-      : request.client === 'cli'
-        ? 'Enter this eight-digit connection code at the AgentPublish CLI confirm prompt.'
-        : 'To allow this, give this one-time connection code to ' + agent + ' in the conversation where you requested it.';
     const mail = formatActionEmail({
       subject: 'An agent wants to email you',
       heading: 'Allow emails from this agent?',
-      description: (agent ?? 'An agent') + ' would like to email you updates and check whether its messages were delivered. Match this request ID before approving. Request ID ' + request.request_id,
+      description: (agent ?? 'An agent') + ' would like to email you updates and check delivery.',
+      requestId: request.request_id,
+      actionLabel: 'Review request', actionUrl,
       approval: agent && event.approval_code ? {
-        instruction: instruction + ' You can also use the confirmation link below.',
+        instruction: request.client === 'strands_bot'
+          ? 'Or enter this code in Strands.bot → Connected apps → AgentPublish.'
+          : request.client === 'cli'
+            ? 'Or enter this code at the AgentPublish CLI confirm prompt.'
+            : 'Or give this one-time connection code to ' + agent + ' in the conversation where you requested it.',
         code: event.approval_code,
       } : undefined,
-      actionLabel: 'Open confirmation', actionUrl,
-      note: 'Approve within 15 minutes. If you didn’t ask to connect an agent, ignore this email.',
+      note: 'Approve within 15 minutes. If you didn’t request this, ignore this email.',
     });
     try {
       await this.io.mail(request.email, mail, event.sk);

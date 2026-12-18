@@ -319,7 +319,7 @@ test('mailbox approval creates one private inbox agent and permits a retry witho
   const invitation = f.messages[0].mail;
   assert.equal(invitation.subject, 'An agent wants to email you');
   assert.match(invitation.text, /“Smoke agent” would like to email you updates/);
-  assert.match(invitation.html!, />Open confirmation<\/a>/);
+  assert.match(invitation.html!, />Review request<\/a>/);
   assert.ok(invitation.text.includes(request_id));
   assert.ok(!JSON.stringify(f.messages).includes(poll_token));
   await f.worker.run({ kind: 'outbox', id: 'connection:' + request_id });
@@ -653,7 +653,11 @@ test('approval methods and invitation instructions depend only on safe names and
     assert.ok(text.includes(agent_name.replaceAll('.', '[.]')));
     assert.ok(text.includes(instruction));
     const code = text.match(/^\d{8}$/m)![0];
-    for (const body of [text, html!]) assert.ok(body.includes(started.request_id) && body.indexOf(started.request_id) < body.indexOf(code));
+    for (const body of [text, html!]) {
+      assert.ok(body.includes(started.request_id));
+      assert.ok(body.indexOf(started.request_id) < body.indexOf('Review request'));
+      assert.ok(body.indexOf('Review request') < body.indexOf(code));
+    }
     assert.equal((await (await f.post('/review', { verification_token })).json()).agent_name, agent_name);
     await f.store.write([{ put: { pk: 'suppressed:' + hash(data.email), sk: 'meta' } }]);
     const muted = await (await f.post('', data)).json();

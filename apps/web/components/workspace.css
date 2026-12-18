@@ -837,3 +837,16 @@
 .ap .ap-setup-options[open] > summary { margin-bottom: 14px; }
 
 .ap .ap-setup-prompt { overflow-wrap: anywhere; }
+.ap .ap-first-report {
+  max-width: 30rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.ap .ap-first-report details {
+  margin-top: 12px;
+  font-size: .84rem;
+}
+.ap .ap-first-report details p {
+  text-align: left;
+  user-select: all;
+}

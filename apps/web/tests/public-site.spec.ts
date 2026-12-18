@@ -50,16 +50,19 @@ test('visitors can copy the selected report prompt and explore a sample without 
   const repository = page.getByRole('banner').getByRole('link', { name: 'AgentPublish on GitHub' })
   await expect(repository).toBeVisible()
   await expect(repository).toHaveAttribute('href', 'https://github.com/tmoreton/agentpublish')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get the results of your agent’s work by email.')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get agent reports by email.')
   const sends: string[] = []
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/')) sends.push(request.url())
   })
+  const report = page.getByLabel('Choose a report')
+  await expect(report).toHaveValue('summary')
   for (const [label, id, subject] of [
+    ['Session summary', 'summary', 'The checkout fix is ready'],
     ['Test results', 'tests', 'One test blocks the release'],
     ['Research brief', 'research', 'Shoppers look for saved items in the cart'],
   ]) {
-    await page.getByRole('radio', { name: label, exact: true }).check()
+    await report.selectOption({ label })
     await expect(page.getByRole('heading', { name: subject })).toBeVisible()
     const prompt = page.locator('#prompt-' + id)
     await expect(prompt).toBeHidden()
@@ -77,7 +80,7 @@ test('visitors can copy the selected report prompt and explore a sample without 
   await expect(receipt).toBeVisible()
   await sample.getByText('Optional reply', { exact: true }).click()
   await expect(sample.getByText('Where did the two people need help?')).toBeVisible()
-  await page.getByRole('radio', { name: 'Test results' }).check()
+  await report.selectOption('tests')
   await expect(sample.getByText('What else should we test near that threshold?')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Copy report prompt' })).toBeVisible()
   expect(sends).toEqual([])
@@ -92,7 +95,7 @@ test('the full prompt is available on a small phone when clipboard access fails'
   await page.goto('/')
   await page.getByRole('button', { name: 'Copy report prompt' }).click()
   await expect(page.getByRole('button', { name: 'Select the text to copy' })).toBeVisible()
-  await expect(page.locator('#prompt-tests')).toBeVisible()
+  await expect(page.locator('#prompt-summary')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -102,11 +105,14 @@ test('visitors can choose an integration and copy consistent setup instructions'
   const setupPrompt = await page.locator('#agent-prompt blockquote').innerText()
   expect(setupPrompt).toContain('/agents.md')
   await page.goto('/')
+  await page.getByRole('button', { name: 'Copy report prompt' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setupPrompt)
   await page.getByRole('link', { name: 'Connect your agent', exact: true }).first().click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Connect your agent to email')
+  await expect(page.getByRole('heading', { name: 'How approval works' })).toBeHidden()
   await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute('href', '/docs/quickstart/')
   await page.getByRole('button', { name: 'Copy setup prompt' }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(setupPrompt)
-  await page.getByText('Integration options', { exact: true }).click()
   await expect(page.getByLabel('Integration', { exact: true })).toHaveValue('personal')
   await page.getByLabel('Integration', { exact: true }).selectOption('cli')
   await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute(
@@ -120,6 +126,9 @@ test('visitors can choose an integration and copy consistent setup instructions'
   await page.goto('/connect/#codex')
   await expect(page.getByLabel('Integration', { exact: true })).toHaveValue('codex')
   await expect(page.getByRole('link', { name: 'Read setup guide' })).toHaveAttribute('href', '/integrations/codex/')
+  await page.getByText('Setup help', { exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'How approval works' })).toBeVisible()
+  await expect(page.getByText(/Stop emails from this agent/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -175,7 +184,7 @@ test('documentation, navigation and the setup guide are available without JavaSc
   await expect(page.locator('#cli')).toBeVisible()
   await expect(page.locator('#cli')).toHaveAttribute('href', '/docs/cli/')
   await page.goto('/')
-  await page.getByRole('radio', { name: 'Test results' }).press('ArrowRight')
+  await page.getByLabel('Choose a report').press('r')
   const preview = page.getByRole('region', { name: 'Email preview' })
   await expect(preview.getByRole('article')).toContainText('Research agent')
   await expect(preview.getByRole('article')).toBeInViewport({ ratio: 1 })

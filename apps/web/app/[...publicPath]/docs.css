@@ -191,18 +191,6 @@
   background: var(--ink);
   color: var(--paper);
 }
-.apub-prompt-panel .apub-setup-links {
-  align-items: center;
-}
-.docs-options summary {
-  width: fit-content;
-  padding: 5px 0;
-  font-size: .86rem;
-}
-.docs-options label,
-.docs-options nav {
-  margin-top: 10px;
-}
 .docs-protocol {
   border-block: 1px solid var(--line);
 }
@@ -213,7 +201,6 @@
   .docs-prompt .apub-copy,
   .docs-agent-prompt .apub-copy,
   .docs-prompt .apub-copy,
-  .apub-prompt-panel .apub-copy,
   .apub-code .apub-copy {
     display: none;
   }

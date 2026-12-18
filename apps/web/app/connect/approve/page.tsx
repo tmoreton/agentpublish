@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { Field, Notice, Outer, useAction } from '../../../components/ui'
+import { Field, Notice, useAction } from '../../../components/ui'
+import { AirmailArt, ConnectionShell } from '../../../components/public-site/shell'
 import { EmailReplyPermission } from '../../../components/email-reply-permission'
 import styles from './approval.module.css'
 import { api, ApiError, messageOf, personalAgentUrl, timeLabel } from '../../../lib/api'
@@ -109,19 +110,26 @@ export default function ApproveConnection() {
     return () => { controller.abort(); clearTimeout(timer) }
   }, [waiting])
   return (
-    <Outer account>
-      <div className={'ap-auth ' + styles.confirmation}>
-        <h1 ref={heading} tabIndex={-1}>{cancelled ? 'Request cancelled' : waiting ? 'Email access approved' : approved ? <>Emails <em>allowed</em></> : request ? <>Allow emails from <em>this agent?</em></> : <>Email <em>confirmation</em></>}</h1>
+    <ConnectionShell approval>
+      <div className={styles.confirmation}>
+        <AirmailArt compact />
+        <h1 ref={heading} tabIndex={-1}>
+          {cancelled ? 'Request cancelled'
+            : waiting ? 'Email access approved'
+            : approved ? <>Emails <em>allowed</em></>
+            : request ? <>Allow emails from <em>this agent?</em></>
+            : signIn && !error ? <>Check your <em>email</em></>
+            : <>Email <em>confirmation</em></>}
+        </h1>
         {!manual && <Notice>{error || task.error}</Notice>}
         {recovery === 'settings' && <p><a href="/dashboard/?view=channels" target="_blank" rel="noopener noreferrer">Open delivery settings in a new tab</a></p>}
         {recovery === 'support' && <p><a href="/support/" target="_blank" rel="noopener noreferrer">Contact support</a></p>}
         <noscript>Enable JavaScript and reopen the confirmation link in your email.</noscript>
-        {cancelled && <p role="status">This request can no longer be used to connect. You can close this page.</p>}
+        {cancelled && <p role="status">The agent can’t use this request. You can close this page.</p>}
         {signIn && (
           <>
-            <p className="ap-intro">Use the address you gave your agent. You’ll review its name and permissions before you decide.</p>
-            <a className="apub-btn apub-primary" href={signIn}>{signIn.includes('switch=1') ? 'Switch account' : 'Sign in to review'} <ArrowRight size={16} aria-hidden="true" /></a>
-            <p>You can also open the confirmation link in your AgentPublish email.</p>
+            <p>Choose <strong>Review request</strong> in your AgentPublish email to continue without signing in.</p>
+            <a className={styles.link} href={signIn}>{signIn.includes('switch=1') ? 'Switch account' : 'Sign in to review'} <ArrowRight size={16} aria-hidden="true" /></a>
           </>
         )}
         {manual && !request && !cancelled && (
@@ -137,7 +145,7 @@ export default function ApproveConnection() {
               setRequest(details)
             })
           }}>
-            <p id="key-help">Open the confirmation link in your AgentPublish email. If your email includes a long confirmation key, paste it here.</p>
+            <p id="key-help">Open the link in your AgentPublish email or paste the long confirmation key here.</p>
             <Field label="Confirmation key"><input type="password" required autoComplete="off" aria-describedby={error || task.error ? 'key-help key-error' : 'key-help'} value={keyInput} onChange={e => setKeyInput(e.target.value)} /></Field>
             {(error || task.error) && <p className="ap-notice" id="key-error" role="alert">{error || task.error}</p>}
             <button className="apub-btn apub-primary" disabled={task.busy}>Review request</button>
@@ -146,9 +154,10 @@ export default function ApproveConnection() {
         {!manual && !cancelled && !request && !error && !signIn && <p role="status">Loading your request…</p>}
         {request && (waiting ? (
           <>
-            <p className="ap-intro" role="status">Waiting for <bdi>{request.agent_name}</bdi> to finish connecting.</p>
-            <p>Return to the app that started this request{request.poll_expires_at && <> before {timeLabel(request.poll_expires_at)}</>}.</p>
-            {request.client === 'strands_bot' && <p><a href="https://strands.bot/#apps" rel="noreferrer">Return to Strands.bot → Connected apps</a></p>}
+            <p role="status">Waiting for <bdi>{request.agent_name}</bdi> to finish connecting.</p>
+            <p>{request.client === 'strands_bot'
+              ? <a href="https://strands.bot/#apps" rel="noreferrer">Return to Strands.bot → Connected apps</a>
+              : 'Return to your agent'}{request.poll_expires_at && <> before {timeLabel(request.poll_expires_at)}</>}.</p>
             <button className="apub-btn apub-secondary" type="button" disabled={task.busy} onClick={() => {
               void task.run(async () => {
                 await api('/v1/agent-connections/cancel', { body: proof.current })
@@ -161,17 +170,19 @@ export default function ApproveConnection() {
           </>
         ) : approved ? (
           <>
-            <p className="ap-intro" role="status"><bdi>{request.agent_name}</bdi> can now email <strong><bdi>{request.email}</bdi></strong>.</p>
-            <p>Return to your agent to send an email. For a scheduled job, run its test send from the same environment it uses for reports.</p>
-            <a className="apub-btn apub-secondary" href={request.agent_id ? personalAgentUrl(request.agent_id) : '/dashboard/?view=agents'}>Manage this agent <ArrowRight size={16} aria-hidden="true" /></a>
+            <p role="status"><strong><bdi>{request.agent_name}</bdi></strong> can now email <strong><bdi>{request.email}</bdi></strong>. You can return to your agent.</p>
+            <a className={styles.link} href={request.agent_id ? personalAgentUrl(request.agent_id) : '/dashboard/?view=agents'}>Manage this agent <ArrowRight size={16} aria-hidden="true" /></a>
+            <p className="ap-note">For a scheduled job, <a href="/docs/scheduled-agents/">run a test from the job</a>.</p>
           </>
         ) : (
           <>
-            <p className="ap-intro"><strong><bdi>{request.agent_name}</bdi></strong> would like to send updates to <strong><bdi>{request.email}</bdi></strong>.</p>
-            <p>Confirm once. This agent can email you and check whether its messages were delivered.</p>
+            <p><strong><bdi>{request.agent_name}</bdi></strong> wants to email <strong><bdi>{request.email}</bdi></strong> and check delivery.</p>
+            <div className={styles.reference}>
+              Match this request ID with your agent
+              <code>{request.request_id}</code>
+            </div>
             {request.replies_available && <EmailReplyPermission checked={allowReplies}
               disabled={task.busy} onChange={setAllowReplies} />}
-            <p className={styles.reference}>Match the request ID in your app<br /><code>{request.request_id}</code></p>
             <button className="apub-btn apub-primary" type="button" disabled={task.busy} onClick={() => {
               void task.run(async () => {
                 setRecovery(undefined)
@@ -189,15 +200,10 @@ export default function ApproveConnection() {
                 }
               })
             }}>{task.busy ? 'Confirming…' : 'Allow emails'} <ArrowRight size={16} aria-hidden="true" /></button>
-            <details className={styles.details}>
-              <summary>Request details</summary>
-              <dl>
-                <dt>Expires</dt><dd>{timeLabel(request.expires_at)}</dd>
-              </dl>
-            </details>
+            <p className="ap-note">Request expires <time dateTime={request.expires_at}>{timeLabel(request.expires_at)}</time></p>
           </>
         ))}
       </div>
-    </Outer>
+    </ConnectionShell>
   )
 }

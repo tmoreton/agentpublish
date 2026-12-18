@@ -1,21 +1,72 @@
+.confirmation {
+  max-width: 28rem;
+  margin-inline: auto;
+  text-align: center;
+  font-size: 1rem;
+  letter-spacing: -.012em;
+}
+.confirmation h1 {
+  text-wrap: balance;
+  outline: none;
+}
 .confirmation > p,
 .confirmation > noscript {
   display: block;
-  margin-block: 16px;
+  margin: 16px auto;
+  text-wrap: pretty;
 }
-.confirmation > p a {
+.confirmation strong {
+  font-weight: 600;
+}
+.confirmation p a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.confirmation .details {
-  margin-top: 28px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: .875rem;
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: .92rem;
+  font-weight: 550;
 }
-.details summary { padding-block: 12px; font-weight: 550; }
-.details dl { margin: 0; }
-.details dt { margin-top: 8px; }
-.details dd { margin: 0; color: var(--ink); }
-.reference { font-size: .875rem; overflow-wrap: anywhere; }
-.reference code { font-family: 'IBM Plex Mono', monospace; font-size: .85em; }
+.confirmation form {
+  text-align: left;
+  margin-top: 20px;
+}
+.confirmation form input[type='password'] {
+  font-size: 1rem;
+}
+.reference {
+  margin: 22px 0;
+  background: var(--soft);
+  border-radius: 8px;
+  padding: 14px;
+  color: var(--muted);
+  font-size: .86rem;
+}
+.reference code {
+  display: block;
+  margin-top: 4px;
+  font: 400 clamp(.72rem, 3.6vw, .82rem)/1.5 'IBM Plex Mono', monospace;
+  color: var(--ink);
+  user-select: all;
+}
+.confirmation :global(.ap-check) {
+  align-items: flex-start;
+  gap: 10px;
+  text-align: left;
+  font-size: .92rem;
+  cursor: pointer;
+}
+.confirmation :global(.ap-check) input {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  margin: 3px 0 0;
+}
+.confirmation :global(.ap-check) + p {
+  text-align: left;
+  padding-left: 27px;
+  margin-bottom: 24px;
+}

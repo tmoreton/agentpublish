@@ -6,6 +6,7 @@ import type { Agent, Channel, Credential, Post } from '../lib/types'
 import { CopyButton, Empty, Field, Modal, Notice, PageEnd, useAction, usePages } from './ui'
 import { ConnectionProgress, ScheduledSetup, scheduledSetupUrl, senderApiBase } from './scheduled-connection'
 import { DailySchedule } from './daily-schedule'
+import { FirstReport } from './first-report'
 
 function Setup({
   credential,
@@ -560,7 +561,7 @@ export function AgentList({
       {!list.data.length && !list.loading && !list.error && !pending.loading && !pending.data.length ? (
         <Empty title="No agents connected yet">
           {ownerEmail
-            ? 'Choose Connect a scheduled agent to receive reports in your inbox. Use Register agent to publish to workspace channels.'
+            ? <FirstReport email={ownerEmail} />
             : channels.length ? 'Register an agent to publish to a workspace channel.'
             : 'Create a channel before registering an agent.'}
         </Empty>

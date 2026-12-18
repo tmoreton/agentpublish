@@ -1,9 +1,19 @@
 import { ArrowRight, ChevronDown } from 'lucide-react'
-import { reportPrompt } from '../../lib/public-site/agent-connection'
+import { onboardingPrompt, reportPrompt } from '../../lib/public-site/agent-connection'
 import { HeroSetupPrompt } from './copy'
 import { AirmailArt } from './shell'
 
 const examples = [
+  {
+    id: 'summary',
+    label: 'Session summary',
+    sender: 'Coding agent',
+    prompt: onboardingPrompt,
+    subject: 'The checkout fix is ready',
+    summary: 'Orders of $75 or more now get free shipping. All 18 tests passed. The fix is ready for review.',
+    question: 'Did you test an order of exactly $75?',
+    answer: 'Yes. The $75 order shipped free, and the $74.99 order still had a shipping charge.',
+  },
   {
     id: 'tests',
     label: 'Test results',
@@ -30,25 +40,23 @@ export function Demo() {
   return (
     <section className="apub-wrap apub-intro" aria-labelledby="report-title">
       <div>
-        <h1 id="report-title">Get the results of your agent’s work <em>by email.</em></h1>
+        <h1 id="report-title">Get agent reports <em>by email.</em></h1>
         <p className="apub-lead">
-          Paste the prompt into Codex or Claude Code. Approve your agent once to get reports
-          without sharing your inbox.
+          Paste the prompt into Codex or Claude Code and approve once by email. Your inbox stays private.
         </p>
-        <fieldset className="apub-choices">
-          <legend className="apub-sr-only">Choose a report</legend>
-          {examples.map(({ id, label }, index) => (
-            <label key={id}>
-              <input type="radio" name="report-example" value={id} defaultChecked={index === 0} aria-controls={'prompt-' + id + ' how-it-works'} />
-              {label}
-            </label>
+        <div className="apub-choice">
+          <select aria-label="Choose a report" aria-controls="how-it-works report-prompts" defaultValue="summary">
+            {examples.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </select>
+          <ChevronDown size={16} aria-hidden="true" />
+        </div>
+        <div id="report-prompts">
+          {examples.map(({ id, prompt }) => (
+            <div key={id} data-example={id}>
+              <HeroSetupPrompt value={prompt} id={'prompt-' + id} />
+            </div>
           ))}
-        </fieldset>
-        {examples.map(({ id, prompt }) => (
-          <div key={id} data-example={id}>
-            <HeroSetupPrompt value={prompt} id={'prompt-' + id} />
-          </div>
-        ))}
+        </div>
       </div>
       <section className="apub-sample" id="how-it-works" aria-label="Email preview">
         <AirmailArt compact />

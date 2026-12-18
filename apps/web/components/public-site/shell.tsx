@@ -3,6 +3,7 @@ import { Menu } from 'lucide-react'
 import { PublicMetrics } from './metrics'
 import { measurementId, sourceRepository, url } from '../../lib/public-site/meta'
 import './public.css'
+import './connection.css'
 
 export function Wordmark() {
   return (
@@ -58,6 +59,32 @@ const policies = [
   ['Acceptable use', '/acceptable-use/'],
 ]
 
+function Policies({ path }: { path?: string }) {
+  return (
+    <nav aria-label="Policies" className="apub-wrap apub-footer-policies">
+      {policies.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
+      {path && <PublicMetrics canonical={url(path)} measurementId={measurementId} />}
+    </nav>
+  )
+}
+
+export function ConnectionShell({ children, approval = false }: { children: ReactNode; approval?: boolean }) {
+  return (
+    <div className="apub-site apub-connect">
+      <header className="apub-wrap apub-header-inner">
+        <Wordmark />
+        <a href="/support/">Help</a>
+      </header>
+      <main id="main" className={approval ? 'apub-wrap ap' : 'apub-wrap'}>
+        {children}
+      </main>
+      <footer className="apub-footer">
+        <Policies path={approval ? undefined : '/connect'} />
+      </footer>
+    </div>
+  )
+}
+
 export function PublicShell({ children, path, workspace = false }: {
   children: ReactNode
   path?: string
@@ -83,7 +110,9 @@ export function PublicShell({ children, path, workspace = false }: {
             <a href="/login/" className="apub-signin">
               Sign in
             </a>
-            {path !== '/connect' && (
+            {path === '/' ? (
+              <a href="/connect/" className="apub-btn apub-secondary apub-small" aria-label="Connect your agent">Connect</a>
+            ) : (
               <a href={workspace ? '/dashboard/' : '/connect/'} className="apub-btn apub-primary apub-small">
                 {workspace ? 'Workspace' : 'Get started'}
               </a>
@@ -115,10 +144,7 @@ export function PublicShell({ children, path, workspace = false }: {
             </div>
           ))}
         </div>
-        <nav aria-label="Policies" className="apub-wrap apub-footer-policies">
-          {policies.map(([name, href]) => <a key={href} href={href}>{name}</a>)}
-          {path && !workspace && <PublicMetrics canonical={url(path)} measurementId={measurementId} />}
-        </nav>
+        <Policies path={workspace ? undefined : path} />
       </footer>
     </div>
   )

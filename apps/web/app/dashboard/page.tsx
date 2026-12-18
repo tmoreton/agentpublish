@@ -236,6 +236,7 @@ export default function Dashboard() {
                   workspace={workspace.id}
                   channels={channels.data}
                   agents={agents.data}
+                  ownerEmail={personalOwner ? user.email : undefined}
                   canManage={canManage}
                   go={navigate}
                 />

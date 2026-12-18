@@ -53,17 +53,20 @@ ${footer ? `<div style="border-top:1px solid #ddd;margin-top:24px;padding-top:14
 
 export function formatActionEmail(options: {
   subject: string; heading: string; description: string; actionLabel: string; actionUrl: string; note?: string;
-  approval?: { instruction: string; code: string };
+  requestId?: string; approval?: { instruction: string; code: string };
 }) {
-  const { subject, heading, description, actionLabel, actionUrl, note, approval } = options;
+  const { subject, heading, description, actionLabel, actionUrl, note, requestId, approval } = options;
   const url = emailUrl(actionUrl);
   const action = url ? `<p style="margin:20px 0">${emailLink(actionLabel, url, true)}</p>` : '';
+  const match = 'Match this request ID with your agent';
+  const reference = requestId
+    ? `<p style="font-size:14px">${match}<br><code>${escapeEmailHtml(requestId)}</code></p>` : '';
   const codeBlock = approval
-    ? `<p>${escapeEmailHtml(approval.instruction)}</p><p style="margin:14px 0;font:700 28px/1.3 monospace;letter-spacing:3px">${escapeEmailHtml(approval.code)}</p>` : '';
+    ? `<p style="margin-bottom:6px;font-size:14px">${escapeEmailHtml(approval.instruction)}</p><p style="margin:0;font:700 22px/1.3 monospace;letter-spacing:3px">${escapeEmailHtml(approval.code)}</p>` : '';
   return {
     subject: mailSubject(subject),
-    text: [heading, description, approval?.instruction, approval?.code, url && actionLabel + ': ' + url, note].filter(Boolean).join('\n\n'),
-    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${codeBlock}${action}`, note ? escapeEmailHtml(note) : ''),
+    text: [heading, description, requestId && match + '\n' + requestId, url && actionLabel + ': ' + url, approval?.instruction, approval?.code, note].filter(Boolean).join('\n\n'),
+    html: emailFrame(heading, '', `<p>${escapeEmailHtml(description)}</p>${reference}${action}${codeBlock}`, note ? escapeEmailHtml(note) : ''),
   };
 }
 

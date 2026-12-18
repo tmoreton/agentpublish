@@ -145,6 +145,32 @@
   padding: 8px 15px;
   font-size: 0.85rem;
 }
+.apub-choice {
+  display: inline-flex;
+  position: relative;
+}
+.apub-choice select {
+  appearance: none;
+  field-sizing: content;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  padding: 0 22px 0 0;
+  min-height: 44px;
+  font-size: .93rem;
+  letter-spacing: -.02em;
+  font-weight: 590;
+  cursor: pointer;
+}
+.apub-choice option {
+  background: var(--paper);
+}
+.apub-choice svg {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 8px);
+  pointer-events: none;
+}
 .apub-kicker,
 .apub-protocols,
 .apub-caption,
@@ -400,50 +426,6 @@
   color: var(--muted) !important;
   font-size: 0.86rem;
   padding: 3px 0;
-}
-.apub-connection label {
-  display: block;
-  font-size: 0.9rem;
-  font-weight: 550;
-  margin-bottom: 6px;
-}
-.apub-connection select {
-  border: 1px solid var(--line);
-  padding: 9px;
-  border-radius: 5px;
-  color: var(--ink);
-  background: var(--paper);
-  font: inherit;
-  min-width: 220px;
-}
-.apub-prompt-panel {
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  margin: 14px 0;
-  background: var(--soft);
-}
-.apub-prompt-panel .apub-setup-instructions {
-  margin: 0 0 16px;
-  overflow-wrap: anywhere;
-  color: var(--ink);
-}
-.apub-prompt-panel .apub-copy {
-  padding: 8px 12px;
-  font-size: 0.875rem;
-  color: var(--paper);
-  background: var(--ink);
-}
-.apub-setup-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-  font-size: 0.875rem;
-}
-.apub-setup-links a {
-  color: var(--muted);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 @media (prefers-color-scheme: dark) {
   html:not([data-theme='light']) .apub-art img {

@@ -100,6 +100,36 @@ test('mobile workspace navigation and system color preferences', async ({ page }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('a personal workspace can copy a first report prompt without registering an agent', async ({ page, context, baseURL }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL })
+  const email = 'first-report-' + randomUUID() + '@example.test'
+  await page.goto('/login/')
+  await login(page, email)
+  const writes: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/api/v1/')) writes.push(request.url())
+  })
+  const copy = page.getByRole('button', { name: 'Copy setup prompt' })
+  await expect(page.getByText(email, { exact: true })).toBeVisible()
+  await copy.click()
+  const prompt = await page.evaluate(() => navigator.clipboard.readText())
+  expect(prompt).toContain('/agents.md')
+  expect(prompt).toContain(email)
+  expect(prompt).toContain('approval link')
+  await page.getByRole('link', { name: 'Agents', exact: true }).click()
+  await page.getByText('View prompt', { exact: true }).click()
+  await expect(page.getByText(prompt, { exact: true })).toBeVisible()
+  expect(writes).toEqual([])
+
+  const other = await page.request.post('/api/v1/workspaces', { data: { name: 'Team' } })
+  expect(other.status()).toBe(201)
+  await page.reload()
+  await page.getByLabel('Switch workspace').selectOption((await other.json()).id)
+  await expect(page.getByRole('button', { name: 'Open channels' })).toBeVisible()
+  await expect(copy).toHaveCount(0)
+  await expect(page.getByText(email, { exact: true })).toHaveCount(0)
+})
+
 test('returning to Agents after approving a sender shows its connected entry', async ({ page }) => {
   const email = 'returning-' + randomUUID() + '@example.test'
   const request = { request_id: 'digest-request', agent_name: 'Daily research', email, status: 'pending',

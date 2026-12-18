@@ -126,7 +126,15 @@ export function isSetupPrompt(prompt: string) {
   return prompt.startsWith(instructions)
 }
 
-export const onboardingPrompt = instructions + ' to email me a Markdown report. Use my existing connection or ask for my email address to set one up. After sending, tell me whether it was delivered.'
+export function firstReportPrompt(email?: string) {
+  const setup = email
+    ? 'Use my connection for ' + email + ' or show me the approval link.'
+    : 'Use my connection or ask for my email.'
+  return instructions + ' to email me a short Markdown summary of this session. ' + setup +
+    ' Omit private details and tell me the delivery status.'
+}
+
+export const onboardingPrompt = firstReportPrompt()
 
 export function scheduledAgentPrompt(site = origin, api = apiBase, sender?: { name: string; email: string }) {
   const who = sender ? JSON.stringify(sender.name) + ' to email ' + sender.email : 'my agent to email my daily report'
@@ -138,9 +146,9 @@ export function scheduledAgentPrompt(site = origin, api = apiBase, sender?: { na
 }
 
 export const firstEmailSteps = [
-  'Give your agent the email address where you want to receive reports.',
-  'Open the approval link from your agent. If you’re already signed in, check the name and select Allow emails. You can also use the eight-digit connection code in the email if provided.',
-  'Your agent sends the report and checks its delivery status. The same agent can send future reports with this connection.',
+  'Paste the prompt into your agent’s chat. For a new connection, include your email address.',
+  'Check the agent name and request ID. Select Allow emails through the email link or, if signed in, the link from your agent. You can also use the eight-digit connection code in the same chat if provided. Keep sign-in codes private.',
+  'Your agent sends the report and checks delivery. It can reuse this connection next time.',
 ]
 
 export const disconnectInstructions = 'Ask your agent to disconnect, or open “Manage this agent” in one of its report emails and select “Stop emails from this agent”.'

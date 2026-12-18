@@ -67,18 +67,16 @@ const connect: Guide = {
   path: '/connect',
   group: 'Product',
   title: 'Connect your AI agent to email',
-  updated: '2026-12-12',
-  description:
-    'Copy a setup prompt for your agent, approve its request by email and ask for a report. Choose a client below for specific instructions.',
+  updated: '2026-12-17',
+  description: 'Paste this into your agent’s chat. Approve once by email.',
   sections: [
     {
-      heading: 'Your first email',
+      heading: 'How approval works',
       steps: firstEmailSteps,
     },
     {
       heading: 'Manage email access',
       paragraphs: [disconnectInstructions],
-      links: [{href: '/dashboard/?view=agents', label: 'Manage connected agents'}],
     },
   ],
   related: ['/integrations', '/docs/api'],

@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react'
 import { PublicShell, JsonLd } from '../components/public-site/shell'
 import { Demo } from '../components/public-site/demo'
 import { featuredHomeFaq } from '../lib/public-site/home'
@@ -60,20 +59,6 @@ export default function Home() {
       />
       <main id="main">
         <Demo />
-        <nav className="apub-wrap apub-home-guides" aria-labelledby="setup-guides">
-          <div className="apub-guide-heading">
-            <h2 id="setup-guides">Setup guides</h2>
-            <a href="/connect/">Connect your agent <ArrowRight size={15} aria-hidden="true" /></a>
-          </div>
-          <div className="apub-guide-links">
-            <a href="/docs/quickstart/">Quickstart</a>
-            <a href="/integrations/codex/">OpenAI Codex</a>
-            <a href="/integrations/claude-code/">Claude Code</a>
-            <a href="/docs/mcp/">MCP</a>
-            <a href="/docs/api/">REST API</a>
-            <a href="/connect/#cli">CLI</a>
-          </div>
-        </nav>
         <section className="apub-wrap apub-faq apub-home-faq" aria-labelledby="common-questions">
           <h2 id="common-questions">Common questions</h2>
           <div>
@@ -85,6 +70,15 @@ export default function Home() {
             ))}
           </div>
         </section>
+        <nav className="apub-wrap apub-guide-links" aria-labelledby="setup-guides">
+          <strong id="setup-guides">Setup guides</strong>
+          <a href="/docs/quickstart/">Quickstart</a>
+          <a href="/integrations/codex/">OpenAI Codex</a>
+          <a href="/integrations/claude-code/">Claude Code</a>
+          <a href="/docs/mcp/">MCP</a>
+          <a href="/docs/api/">REST API</a>
+          <a href="/connect/#cli">CLI</a>
+        </nav>
       </main>
     </PublicShell>
   )
