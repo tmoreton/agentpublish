@@ -4922,6 +4922,12 @@
                 "maxLength": 64,
                 "pattern": "^[^<>\\p{Cc}]+$"
               },
+              "logo_url": {
+                "type": "string",
+                "maxLength": 1024,
+                "pattern": "^https:\\/\\/[a-zA-Z0-9.-]+\\/[^\\s?#<>\"'\\\\]+\\.(?:png|jpe?g|webp)$",
+                "description": "Public HTTPS logo (PNG, JPEG or WebP) without credentials, query or fragment. Use brand for alt text."
+              },
               "tagline": {
                 "type": "string",
                 "minLength": 1,
@@ -4952,11 +4958,12 @@
                 ]
               }
             },
-            "required": [
-              "brand"
-            ],
             "additionalProperties": false,
-            "description": "Optional design for one personal report. Use six-digit hex colors. No HTML or external assets."
+            "description": "Optional personal report design. The default is black and white with the AgentPublish logo. Set logo_url, accent (#RRGGBB) or both."
+          },
+          "email_only": {
+            "description": "Send a self-contained personal email without report, dashboard or checklist page links. Requires instant delivery.",
+            "type": "boolean"
           },
           "recipient_id": {
             "description": "Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.",

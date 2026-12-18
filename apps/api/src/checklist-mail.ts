@@ -1,4 +1,4 @@
-import { reportDesign, type ReportDesign } from './email-design.js';
+import type { ReportDesign } from './email-design.js';
 import { randomBytes } from 'node:crypto';
 import type { Mail } from './delivery-format.js';
 import { escapeEmailHtml as esc } from './email-frame.js';
@@ -9,9 +9,8 @@ import { renderReportContent } from './email-content.js';
 
 // The sender supplies data only. Markup, endpoints, action names and
 // submit destinations are controlled here, never by the email's author.
-export function interactiveMail(post: Row, token: string, root: string, report: string, unsubscribe: string) {
+export function interactiveMail(post: Row, token: string, root: string, report: string | undefined, unsubscribe: string, design: ReportDesign) {
   const api = process.env.PUBLIC_API_URL || (root === 'https://agentpublish.ai' ? 'https://api.agentpublish.ai' : root + '/api');
-  const design = reportDesign(post.design);
   const endpoint = esc(api + ampPath + '?token=' + token);
   // Give AMP the wrapped row heights while the live statuses load.
   const placeholder = (post.checklist as Checklist).items
@@ -27,10 +26,10 @@ export function interactiveMail(post: Row, token: string, root: string, report: 
 <script async custom-element="amp-form" src="https://cdn.ampproject.org/v0/amp-form-0.1.js"></script>
 <script async custom-template="amp-mustache" src="https://cdn.ampproject.org/v0/amp-mustache-0.2.js"></script>
 <style amp4email-boilerplate>body{visibility:hidden}</style>
-<style amp-custom>${checklistStyles}.intro{white-space:pre-line}${design?.css ?? ''}</style>
+<style amp-custom>${checklistStyles(design)}.intro{white-space:pre-line;margin-bottom:24px}amp-img img{object-fit:contain}</style>
 </head>
 <body><main>
-${design?.heading(post.title) ?? '<h1>' + esc(post.agent_name) + '</h1>'}${intro}
+${design.heading(post.title, true)}${intro}
 <amp-list id="tasks" src="${endpoint}" layout="container">
 <div placeholder>${placeholder}</div>
 <template type="amp-mustache">
@@ -56,23 +55,11 @@ ${design?.heading(post.title) ?? '<h1>' + esc(post.agent_name) + '</h1>'}${intro
 <div class="notice" submit-error>Check to complete or choose one action. If the list changed, reopen it.</div>
 </form>
 </template>
-<div fallback>Open the checklist below to make changes.</div>
+<div fallback>${report ? 'Open the checklist below to make changes.' : 'Inline actions are unavailable. Reopen this email in Gmail to retry.'}</div>
 </amp-list>
 <footer>Your agent can read your saved choices.<br>
-<a href="${esc(report)}">Manage checklist</a> · <a href="${esc(unsubscribe)}">Unsubscribe</a></footer>
+${report ? `<a href="${esc(report)}">Manage checklist</a> · ` : ''}<a href="${esc(unsubscribe)}">Unsubscribe</a></footer>
 </main></body></html>`;
-}
-
-// Static clients get the same compact list and a link to the signed-in controls.
-export function checklistHtml(agent: string, body: string, footer: string, design?: ReportDesign) {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;${design?.style ?? 'background:#fff;color:#000'};font:15px/1.45 Arial,sans-serif">
-<div style="max-width:680px;margin:0 auto;padding:16px;overflow-wrap:anywhere">
-${design?.heading(agent) ?? '<h1 style="font-size:21px;line-height:1.25;margin:0 0 6px">' + esc(agent) + '</h1>'}
-${body}
-<div style="font-size:13px;border-top:1px solid ${design?.divider ?? '#000'};padding-top:12px">${footer}</div>
-</div></body></html>`;
 }
 
 // RFC 2047 encoded words are at most 75 characters, split only between code points.

@@ -1,8 +1,8 @@
-import { reportDesign } from './email-design.js';
-import { checklistHtml, interactiveMail } from './checklist-mail.js';
+import { reportDesign, reportHtml } from './email-design.js';
+import { interactiveMail } from './checklist-mail.js';
 import { personalItem, type Checklist } from './checklists.js';
 import type { ThreadHeaders } from './email-threads.js';
-import { emailFrame, emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
+import { emailLink, escapeEmailHtml as escape, mailSubject } from './email-frame.js';
 import { renderReportContent } from './email-content.js';
 import type { Row } from './store.js';
 
@@ -17,16 +17,18 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
     ? String(first.post.title)
     : `Your ${frequency} digest · ${items.length} update${items.length === 1 ? '' : 's'}`;
   const personal = instant && items.length === 1 && personalItem(first);
-  const design = personal ? reportDesign(first.post.design) : undefined;
-  const link = (label: string, url: string, button = false) => emailLink(label, url, button, design?.accent);
+  const emailOnly = personal && first.post.email_only === true;
+  const design = reportDesign(personal ? first.post.design : undefined, origin());
+  const link = (label: string, url: string, button = false) => emailLink(label, url, button, design.accent);
   const checklistUrl = (post: Row) => origin() + '/api/v1/posts/' + encodeURIComponent(post.id) + '/checklist';
   const manage = personal
     ? origin() + '/dashboard/?view=agents&agent=' + encodeURIComponent(first.post.agent_id)
     : origin() + '/dashboard/?view=channels';
   const manageLabel = personal ? 'Manage this agent' : 'Delivery preferences';
   const unsubscribeLabel = personal ? 'Unsubscribe from all Personal inbox emails' : 'Unsubscribe';
-  const footer = link(manageLabel, manage) + ' &nbsp;·&nbsp; ' + link(unsubscribeLabel, unsubscribe);
+  const footer = (emailOnly ? '' : link(manageLabel, manage) + ' &nbsp;·&nbsp; ') + link(unsubscribeLabel, unsubscribe);
   const context = instant ? [first.channel.name, first.post.agent_name].filter(Boolean).join(' · ') : '';
+  const showContext = !personal || !(emailOnly || first.post.checklist || first.post.design);
   const sections: string[] = [];
   const text = [subject, context];
   const groups = new Map<string, Item[]>();
@@ -61,26 +63,28 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
         text.push(summary);
       }
       if (instant) {
-        const details = renderReportContent(post, url);
+        const details = renderReportContent(post, url, design.accent);
         sections.push(details.html);
         text.push(details.text);
         if (personal && post.checklist) {
           const tasks = (post.checklist as Checklist).items;
           for (const item of tasks) {
             const label = item.url ? link(item.label, item.url) : escape(item.label);
-            sections.push(`<div style="padding:12px 0;border-top:1px solid ${design?.divider ?? '#000'}">☐ ${label}</div>`);
+            sections.push(`<div style="padding:14px 0;border-top:1px solid ${design.divider}">☐ ${label}</div>`);
             text.push('☐ ' + item.label + (item.url ? '\n' + item.url : ''));
           }
-          const manageTasks = checklistUrl(post);
-          sections.push('<p>' + link('Manage checklist', manageTasks, true) + ' &nbsp; ' + link('Open report', url) + '</p>');
-          text.push('Manage checklist', manageTasks, 'Open report');
-        } else sections.push(`<p style="margin:20px 0 0">${link('Open report', url)}</p>`);
+          if (!emailOnly) {
+            const manageTasks = checklistUrl(post);
+            sections.push('<p>' + link('Manage checklist', manageTasks, true) + ' &nbsp; ' + link('Open report', url) + '</p>');
+            text.push('Manage checklist', manageTasks, 'Open report');
+          }
+        } else if (!emailOnly) sections.push(`<p style="margin:20px 0 0">${link('Open report', url)}</p>`);
       } else if (post.checklist && personalItem(item)) {
         // Batched deliveries have no inline form. Keep access to each signed-in list.
         sections.push('<p>' + link('Manage checklist', checklistUrl(post)) + '</p>');
         text.push('Manage checklist', checklistUrl(post), 'Open report');
       }
-      text.push(url);
+      if (!emailOnly) text.push(url);
     }
   }
   if (personal && thread) {
@@ -88,15 +92,14 @@ export function formatMail(items: Item[], frequency: string, unsubscribe: string
     sections.push('<p style="font-size:14px;color:#444">' + escape(notice) + '</p>');
     text.push(notice);
   }
-  text.push((personal ? manageLabel : 'Manage delivery preferences') + ': ' + manage, unsubscribeLabel + ': ' + unsubscribe);
+  if (!emailOnly) text.push((personal ? manageLabel : 'Manage delivery preferences') + ': ' + manage);
+  text.push(unsubscribeLabel + ': ' + unsubscribe);
   return {
     subject: mailSubject(subject),
     text: text.filter(Boolean).join('\n\n'),
     ...(personal && token && first.post.checklist && { amp: interactiveMail(first.post, token, origin(),
-      checklistUrl(first.post), unsubscribe) }),
-    html: personal && (first.post.checklist || design)
-      ? checklistHtml(design ? subject : first.post.agent_name, sections.join(''), footer, design)
-      : emailFrame(subject, context, sections.join(''), footer),
+      emailOnly ? undefined : checklistUrl(first.post), unsubscribe, design) }),
+    html: reportHtml(subject, showContext ? context : '', sections.join(''), footer, design),
     unsubscribe,
     ...(personal && thread && { thread }),
   };

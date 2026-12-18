@@ -49,7 +49,7 @@ export async function sendReport(email: string, mail: Mail, id: string, client =
       // Never retry a timeout or a general SES rejection in a different format.
       if (!(error instanceof Error) || error.name !== 'AccessDeniedException' ||
           !/ses:SendRawEmail\b/i.test(error.message)) throw error;
-      console.warn('SES denied SendRawEmail. Using the signed-in checklist link.');
+      console.warn('SES denied SendRawEmail. Using the static email.');
     }
   }
   return client.send(new SendEmailCommand({

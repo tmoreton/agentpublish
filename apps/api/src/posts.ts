@@ -1,4 +1,5 @@
 import { designInput, type Design } from './email-design.js';
+import { renderReportContent } from './email-content.js';
 import { checklistInput, checklistRoutes, type Checklist } from './checklists.js';
 import { findParent, replySubject, threadReplyInput, threadWrites, threads, type Parent } from './email-threads.js';
 import { Hono } from 'hono';
@@ -135,7 +136,7 @@ function sizeCheck(data: unknown) {
   if (Buffer.byteLength(JSON.stringify(data)) > 100_000)
     fail(413, 'post_too_large', 'Posts may contain up to 100 KB of data.');
 }
-async function emailDestination(store: Store, channel: Row, agent: Row): Promise<Op[]> {
+async function emailDestination(store: Store, channel: Row, agent: Row, emailOnly = false): Promise<Op[]> {
   if (channel.purpose !== 'personal_inbox') {
     if (!channel.subscriber_count)
       fail(409, 'recipient_unavailable', 'Invite a verified subscriber before sending to this channel.');
@@ -144,6 +145,8 @@ async function emailDestination(store: Store, channel: Row, agent: Row): Promise
   const sub = await store.get(channel.pk, 'sub:' + channel.owner_id);
   if (!sub || sub.status !== 'active' || sub.frequency === 'none')
     fail(409, 'recipient_unavailable', 'Email is turned off for this inbox. The owner can enable email delivery in Channels.');
+  if (emailOnly && sub.frequency !== 'instant')
+    fail(409, 'instant_delivery_required', 'Email-only reports require instant delivery.');
   if (agent.connection_key_id && (sub.subscriber_id !== channel.owner_id ||
       sub.email !== await personalDestination(store, agent.id, channel.owner_id)))
     fail(409, 'recipient_unavailable', 'This inbox no longer matches the approved recipient. Ask the owner to reconnect this agent.');
@@ -152,7 +155,7 @@ async function emailDestination(store: Store, channel: Row, agent: Row): Promise
     fail(409, 'recipient_unavailable', 'Delivery to this address is paused after a bounce or complaint. The owner can contact support for help.');
   return [guard(sub), { check: { pk: suppressionPk, sk: 'meta' }, if: 'absent' }];
 }
-async function persistPost(c: Ctx, body: z.output<typeof publishInput> & { checklist?: Checklist; design?: Design }, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false, parent?: Parent) {
+async function persistPost(c: Ctx, body: z.output<typeof publishInput> & { checklist?: Checklist; design?: Design; email_only?: boolean }, authorized?: Awaited<ReturnType<typeof resolveChannel>>, testSend = false, parent?: Parent) {
   const store = c.get('store');
   const { channel: ref, idempotency_key: bodyKey, ...bodyFields } = body;
   const fromHeader = c.req.header('Idempotency-Key');
@@ -162,6 +165,11 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput> & { check
   if (idempotency_key && idempotency_key.length > 200)
     fail(400, 'invalid_key', 'Idempotency key too long.');
   sizeCheck(body);
+  if (body.email_only) {
+    const rendered = renderReportContent({ pk: '', sk: '', ...bodyFields }, '');
+    if (rendered.clipped || (body.checklist && rendered.text.length > 2048))
+      fail(400, 'email_too_long', 'Shorten this report so the entire update fits in the email.');
+  }
   const access = authorized ?? await resolveChannel(c, ref, 'publish'),
     { agent, channel, key } = access;
   if (!agent || !key) denied();
@@ -232,7 +240,7 @@ async function persistPost(c: Ctx, body: z.output<typeof publishInput> & { check
       return { item, created: false };
     }
     const threadOps = await threadWrites(store, agent, key, channel, post, parent);
-    const destinationChecks = authorized && !threadOps.length ? await emailDestination(store, channel, agent) : [];
+    const destinationChecks = authorized && !threadOps.length ? await emailDestination(store, channel, agent, body.email_only) : [];
     if ((count?.count ?? 0) >= workspace.limits.monthly_posts)
       full('Monthly workspace publishing allowance reached.');
     if (
@@ -330,6 +338,7 @@ posts.post(
 export const emailInput = z.strictObject({
   checklist: checklistInput.optional(),
   design: designInput.optional(),
+  email_only: z.boolean().optional().describe('Send a self-contained personal email without report, dashboard or checklist page links. Requires instant delivery.'),
   recipient_id: z.uuid().optional().describe('Use one active ID from GET /v1/email/recipients with an approved-recipient key. Omit channel.'),
   test: z.boolean().optional().describe('Classify a real, quota-counted email as a test. Excluded from scheduled delivery milestones.'),
   subject: z.string().trim().min(1).max(250),
@@ -346,7 +355,7 @@ posts.post(
       actor = await bearer(c);
     if (!actor) fail(401, 'unauthorized', 'Supply a scoped agent credential.');
     const approved = Boolean(actor.key.approved_recipients);
-    if ((args.checklist || args.design) && (args.channel || args.recipient_id || !actor.checklists)) denied();
+    if ((args.checklist || args.design || args.email_only) && (args.channel || args.recipient_id || !actor.checklists)) denied();
     if (args.recipient_id && args.channel) fail(400, 'invalid_destination', 'Choose one destination.');
     if (approved !== Boolean(args.recipient_id)) denied();
     if ((actor.agent.connection_key_id || approved) && args.blocks?.some(b => b.type === 'attachment'))
@@ -363,6 +372,7 @@ posts.post(
       ...(args.blocks && { blocks: args.blocks }),
       ...(args.checklist && { checklist: args.checklist }),
       ...(args.design && { design: args.design }),
+      ...(args.email_only && { email_only: true }),
       idempotency_key: args.idempotency_key,
     }, access, args.test);
     return c.json(

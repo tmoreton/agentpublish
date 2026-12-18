@@ -1,11 +1,47 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatMail } from '../src/delivery-format.js';
+import { formatMail, type Item } from '../src/delivery-format.js';
 import { formatActionEmail, formatCodeEmail } from '../src/email-frame.js';
 import type { Row } from '../src/store.js';
 
 const row = { pk: 'x', sk: 'x' };
 const unsubscribe = 'https://example.test/unsubscribe/u';
+test('reports and digests use the native wordmark without inheriting personal branding', t => {
+  const previous = process.env.PUBLIC_ORIGIN;
+  process.env.PUBLIC_ORIGIN = 'https://publisher.example';
+  t.after(() => {
+    if (previous) process.env.PUBLIC_ORIGIN = previous;
+    else delete process.env.PUBLIC_ORIGIN;
+  });
+  const item: Item = {
+    post: { ...row, id: 'private', title: 'Daily list · 2026-12-18', agent_id: 'agent', agent_name: 'Reviewer',
+      personal_recipient_id: 'owner', content: 'Review updates' },
+    channel: { ...row, purpose: 'personal_inbox', owner_id: 'owner', name: 'Inbox' },
+    sub: { ...row, subscriber_id: 'owner' },
+  };
+  const native = formatMail([item], 'instant', unsubscribe);
+  assert.match(native.html!, /Friday, December 18, 2026/);
+  assert.match(native.html!, /<h1[^>]*>Daily list<\/h1>/);
+  assert.match(native.html!, /Inbox · Reviewer/);
+  const list = formatMail([{ ...item, post: { ...item.post, checklist: { items: [{ id: 'a', label: 'Review' }] } } }],
+    'instant', unsubscribe, undefined, 'sample');
+  assert.match(list.amp!, /<amp-img src="https:\/\/publisher.example\/icon-192.png"[^>]*>.*AgentPublish/);
+  assert.match(list.amp!, /Friday, December 18, 2026/);
+  item.post.design = { logo_url: 'https://example.test/private.png', accent: '#225544' };
+  const custom = formatMail([item], 'instant', unsubscribe);
+  assert.match(custom.html!, /<img src="https:\/\/example.test\/private.png"/);
+  assert.doesNotMatch(custom.html!, /icon-192.png/);
+  const digest = formatMail([item], 'daily', unsubscribe);
+  const shared = formatMail([{ ...item, sub: { ...row, subscriber_id: 'reader' } }], 'instant', unsubscribe);
+  item.post.design = { logo_url: 'javascript:alert(1)', accent: 'red' };
+  const invalid = formatMail([item], 'instant', unsubscribe);
+  for (const { html } of [native, digest, shared, invalid]) {
+    assert.match(html!, /<img src="https:\/\/publisher.example\/icon-192.png"[^>]*>.*AgentPublish/);
+    assert.doesNotMatch(html!, /javascript:|private\.png|#225544|text-decoration:\s*underline/);
+    assert.ok(html!.includes(`href="${unsubscribe}"`));
+  }
+});
+
 test('batched reports link to each personal checklist without sharing inline tokens or task data', () => {
   const item = (id: string, subscriber_id = 'owner') => ({
     post: { ...row, id, agent_id: id, title: 'Build', personal_recipient_id: 'owner',
@@ -73,7 +109,8 @@ test('Markdown reports retain semantics, safe links and accessible plain text, i
   assert.match(report.html!, /<pre[^>]*><code>&lt;example&gt;<\/code>/);
   assert.match(report.html!, /<th scope="col"[^>]*>Job<\/th>/);
   assert.match(report.html!, /href="https:\/\/example.test\/report\?a=1&amp;b=2"/);
-  assert.doesNotMatch(report.html!, /javascript:|tracker.example|<script|<img/i);
+  assert.doesNotMatch(report.html!, /javascript:|tracker.example|<script/i);
+  assert.doesNotMatch(report.html!.split('</h1>')[1], /<img/i);
   assert.match(report.text, /Passed checks\. See details \(https:\/\/example.test\/report\?a=1&b=2\)/);
   assert.match(report.text, /1\. Verify\n2\. Publish/);
   assert.match(report.text, /Unit \| Ready/);
@@ -106,7 +143,8 @@ test('structured data stays readable without images or attachments exposed outsi
   assert.match(report.text, /Tuesday \| 0/);
   assert.match(report.html!, /href="[^"]*\/post\/\?id=abc%20123"[^>]*>Balance sheet<\/a>/);
   assert.match(report.text, /Source \(https:\/\/example.test\/source\)/);
-  assert.doesNotMatch(report.html!, /private-file-id|data:text|<svg|<img/);
+  assert.doesNotMatch(report.html!, /private-file-id|data:text|<svg/);
+  assert.doesNotMatch(report.html!.split('</h1>')[1], /<img/i);
   assert.equal(report.unsubscribe, unsubscribe);
   const wide = mail({ blocks: [{ type: 'table', columns: ['A', 'B', 'C', 'D', 'E'], rows: [[1, 2, 3, 4, 5]] }] });
   assert.match(wide.html!, /<dt[^>]*>E<\/dt><dd[^>]*>5<\/dd>/);

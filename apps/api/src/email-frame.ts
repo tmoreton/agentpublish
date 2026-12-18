@@ -12,14 +12,15 @@ export function emailUrl(value: string): string | undefined {
   } catch { /* An invalid destination is shown as ordinary text. */ }
 }
 
-export const linkStyle = 'color:#222;text-decoration:underline';
+export function linkStyle(accent?: string, button = false) {
+  const color = accent && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : '#222';
+  return button
+    ? `display:inline-block;padding:11px 18px;background:${color};border:1px solid ${color};border-radius:${accent ? 24 : 4}px;color:#fff;font-weight:bold;text-decoration:none`
+    : `color:${color};text-decoration:none`;
+}
 export function emailLink(label: string, value: string, button = false, accent?: string) {
   const url = emailUrl(value);
-  const color = accent && /^#[0-9a-fA-F]{6}$/.test(accent) ? accent : '#222';
-  const style = button
-    ? `display:inline-block;padding:11px 18px;background:${color};border:1px solid ${color};border-radius:${accent ? 24 : 4}px;color:#fff;font-weight:bold;text-decoration:none`
-    : `color:${color};text-decoration:underline`;
-  return url ? `<a href="${escapeEmailHtml(url)}" style="${style}">${escapeEmailHtml(label)}</a>` : escapeEmailHtml(label);
+  return url ? `<a href="${escapeEmailHtml(url)}" style="${linkStyle(accent, button)}">${escapeEmailHtml(label)}</a>` : escapeEmailHtml(label);
 }
 
 export function mailSubject(subject: string) {

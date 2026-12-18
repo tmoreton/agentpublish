@@ -91,7 +91,7 @@ test('CLI sends an owner checklist and reads its saved decisions using the same 
   await assert.rejects(cli(...args, '--recipient-id', 'foreign'), /verified owner/);
   await assert.rejects(cli(...args, '--channel', 'team'), /verified owner/);
   await assert.rejects(cli('checklist-status'), /task IDs/);
-  const design = { brand: 'Studio', accent: '#552244' };
+  const design = { logo_url: 'https://example.test/logo.png', accent: '#552244' };
   const style = join(folder, 'style.json');
   await writeFile(style, JSON.stringify(design));
   await assert.rejects(cli(...args, '--design', style, '--channel', 'team'), /verified owner/);

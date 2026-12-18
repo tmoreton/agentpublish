@@ -20,14 +20,15 @@ function join(parts: Part[], separator: string): Part {
   };
 }
 
-function link(label: Part, href: string): Part {
+type Link = (label: Part, href: string) => Part;
+const reportLink = (accent: string): Link => (label, href) => {
   const url = emailUrl(href);
   if (!url) return label;
   return {
-    html: `<a href="${escape(url)}" style="${linkStyle}">${label.html || escape(url)}</a>`,
+    html: `<a href="${escape(url)}" style="${linkStyle(accent)};font-weight:bold">${label.html || escape(url)}</a>`,
     text: label.text && label.text !== href ? `${label.text} (${url})` : url,
   };
-}
+};
 
 function wrap(tag: string, body: Part, style = ''): Part {
   return { html: `<${tag}${style ? ` style="${style}"` : ''}>${body.html}</${tag}>`, text: body.text };
@@ -63,7 +64,7 @@ function table(rows: Part[][]): Part {
 
 // Only these semantic Markdown nodes can produce markup. Link targets are
 // checked after Markdown decoding, and images never generate remote requests.
-function markdownParts(source: string): Part[] {
+function markdownParts(source: string, link: Link): Part[] {
   const root = markdown.parse(source);
   const urls = new Map<string, string>();
   const pending: Nodes[] = [root];
@@ -118,7 +119,7 @@ function markdownParts(source: string): Part[] {
   return root.children.map((node) => render(node));
 }
 
-function renderBlock(block: ReportBlock, postUrl: string): Part {
+function renderBlock(block: ReportBlock, postUrl: string, link: Link): Part {
   switch (block.type) {
     case 'metric': {
       const change = block.change ? ' · ' + block.change : '';
@@ -127,7 +128,7 @@ function renderBlock(block: ReportBlock, postUrl: string): Part {
         text: block.label + ' ' + block.value + change,
       };
     }
-    case 'metric_group': return join(block.metrics.map((item) => renderBlock({ ...item, type: 'metric' }, postUrl)), '\n');
+    case 'metric_group': return join(block.metrics.map((item) => renderBlock({ ...item, type: 'metric' }, postUrl, link)), '\n');
     case 'table': return table([block.columns, ...block.rows].map((row) => row.map(literal)));
     case 'line_chart':
     case 'bar_chart': return join([
@@ -140,14 +141,15 @@ function renderBlock(block: ReportBlock, postUrl: string): Part {
   }
 }
 
-export function renderReportContent(post: Row, postUrl: string): Part {
+export function renderReportContent(post: Row, postUrl: string, accent = '#000000') {
+  const link = reportLink(accent);
   const source = String(post.content ?? '');
   // Leave room in the message for its heading, report link and delivery controls.
   const content = source.slice(0, 16000);
   const parts = post.content_format === 'text'
     ? [wrap('p', preserved(literal(content)), 'white-space:pre-wrap;margin:0 0 14px')]
-    : markdownParts(content);
-  for (const block of post.blocks ?? []) parts.push(renderBlock(block, postUrl));
+    : markdownParts(content, link);
+  for (const block of post.blocks ?? []) parts.push(renderBlock(block, postUrl, link));
   for (const file of post.attachments ?? []) parts.push(para(link(literal(file.name || 'View attachment in report'), postUrl)));
   for (const item of post.links ?? []) parts.push(para(link(literal(item.label || item.url), item.url)));
   const included: Part[] = [];
@@ -166,5 +168,5 @@ export function renderReportContent(post: Row, postUrl: string): Part {
     remaining -= size;
   }
   if (clipped) included.push(para(literal('Open the report to read the full update.')));
-  return join(included, '\n\n');
+  return { ...join(included, '\n\n'), clipped };
 }

@@ -238,9 +238,10 @@ test('a release agent can discover, publish and read checklists across MCP and R
   const tools = (await client.listTools()).tools;
   assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.checklist);
   assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.design);
+  assert.ok(tools.find(x => x.name === 'send_email_to_me')?.inputSchema.properties?.email_only);
   assert.ok(tools.some(x => x.name === 'get_checklist_status'));
-  const body = { subject: 'Release readiness', content: 'Review the build.', idempotency_key: uid(),
-    design: { brand: 'Delivery', accent: '#873215' },
+  const body = { subject: 'Release readiness', content: 'Review the build.', idempotency_key: uid(), email_only: true,
+    design: { logo_url: 'https://static.example.org/delivery.png', accent: '#873215' },
     checklist: { items: [{ id: 'build_12', label: 'Review failed checks' }], timezone: 'Europe/London' } };
   const send = (args: Record<string, unknown>) => client.callTool({ name: 'send_email_to_me', arguments: args });
   assert.equal((await send({ ...body, channel: 'shared' })).isError, true);
@@ -252,6 +253,43 @@ test('a release agent can discover, publish and read checklists across MCP and R
   assert.deepEqual(status.structuredContent, await call('/v1/email/checklist/status', args));
 });
 
+test('email-only owner reports keep tasks, source links and unsubscribe without web controls', async t => {
+  process.env.SES_FROM = 'bot@example.test';
+  t.after(() => { delete process.env.SES_FROM; });
+  const { call, deliver, store, agent } = await fixture(t);
+  assert.equal((await call('/v1/me')).capabilities.email_only, true);
+  const send = '/v1/email/send';
+  const body = { subject: 'Daily list', content: 'Review your inbox.', format: 'text', email_only: true };
+  const source = 'https://example.test/thread';
+  const checklist = { items: [{ id: 'a', label: 'Confirm date', url: source }] };
+  await call(send, { ...body, channel: uid() }, 403);
+  await call(send, { ...body, recipient_id: uid() }, 403);
+  await call(send, { ...body, content: 'x'.repeat(16001) }, 400);
+  await call(send, { ...body, checklist, content: 'x'.repeat(2049) }, 400);
+  for (const list of [undefined, checklist]) {
+    const request = { ...body, idempotency_key: uid(), design: { brand: 'Studio' }, checklist: list };
+    const { message_id } = await call(send, request, 202);
+    assert.equal((await call(send, request, 202)).message_id, message_id);
+    await call(send, { ...request, email_only: false }, 409);
+    const { mail } = await deliver(message_id);
+    for (const part of [mail.text, mail.html!, ...(list ? [mail.amp!] : [])]) {
+      assert.match(part, /Review your inbox/);
+      assert.match(part, /Unsubscribe/);
+      assert.doesNotMatch(part, /Open report|Manage checklist|Manage this agent|\/dashboard\/|\/post\/\?|\/posts\/|Open the checklist below/);
+      if (list) assert.match(part, /Confirm date/);
+    }
+    assert.match(mail.html!, /Studio/);
+    if (list) {
+      assert.ok(mail.text.includes(source) && mail.html!.includes(source));
+      assert.match(mail.amp!, /type="checkbox"[\s\S]+name="choice"[\s\S]+>Save<\/button>/);
+      assert.doesNotMatch(mail.text + mail.html, /\/email\/checklist\?token=/);
+    } else assert.equal(mail.amp, undefined);
+  }
+  const sub = (await store.query('channel:' + agent.channel_id, { prefix: 'sub:' })).items[0];
+  await store.write([update(sub, { frequency: 'daily' })]);
+  await call(send, body, 409);
+});
+
 test('owner email designs are per message, safe, and work with or without tasks', async t => {
   process.env.SES_FROM = 'bot@example.test';
   t.after(() => { delete process.env.SES_FROM; });
@@ -261,8 +299,11 @@ test('owner email designs are per message, safe, and work with or without tasks'
     ink: '#132333', accent: '#243254', background: '#f8fafb', divider: '#ddeeff' };
   const body = { subject: 'My report · 2026-12-18', content: 'Release check', design, idempotency_key: uid() };
   assert.equal((await call('/v1/me')).capabilities.email_design, true);
+  const badLogos = ['http://example.test/photo.jpg', 'data:image/png;base64,xxx', 'javascript:alert(1)',
+    'https://127.0.0.1/a.png', 'https://me:secret@example.test/logo.png', 'https://example.test/logo.png?user=a',
+    'https://example.test/a.png#x', 'https://example.test/image.svg', 'https://example.test/"onload="x.png'];
   for (const change of [{ brand: '<img>' }, { accent: '#123456;display:none' }, { accent: '#ffffff' },
-    { heading_font: 'url(x)' }, { html: '<style>' }, { background: '#000000' }])
+    { heading_font: 'url(x)' }, { html: '<style>' }, { background: '#000000' }, ...badLogos.map(logo_url => ({ logo_url }))])
     await call(send, { ...body, design: { ...design, ...change } }, 400);
   await call(send, { ...body, channel: uid() }, 403);
   const { message_id } = await call(send, body, 202);
@@ -283,11 +324,45 @@ test('owner email designs are per message, safe, and work with or without tasks'
         assert.match(markup, /#243254/);
       } else {
         assert.doesNotMatch(markup, /Field &amp; Studio|#243254/);
-        assert.match(markup, /background:#fff;color:#000/);
+        assert.match(markup, /background:#ffffff;color:#000000/);
+        assert.match(markup, /AgentPublish/);
+        assert.match(markup, /Friday, December 18, 2026/);
+        assert.match(markup, /<h1[^>]*>My report<\/h1>/);
       }
+      assert.doesNotMatch(markup, /text-decoration:\s*underline/);
       assert.match(markup, /Manage checklist/);
     }
     assert.match(mail.amp!, /type="checkbox"[\s\S]+name="choice"[\s\S]+>Save<\/button>/);
+  }
+});
+
+test('logo and accent are independent on owner reports and interactive checklists', async t => {
+  process.env.SES_FROM = 'bot@example.test';
+  t.after(() => { delete process.env.SES_FROM; });
+  const { call, deliver } = await fixture(t);
+  const logo_url = 'https://static.example.test/brand/logo.png', accent = '#315840';
+  const source = 'https://example.test/review';
+  const checklist = { items: [{ id: 'a', label: 'Verify copy', url: source }] };
+  for (const design of [{ logo_url }, { accent }, { logo_url, accent, brand: 'A & B' }]) {
+    const body = { subject: 'Review', content: '[Project](https://example.test/project)', design,
+      checklist, email_only: true, idempotency_key: uid() };
+    const { message_id } = await call('/v1/email/send', body, 202);
+    await call('/v1/email/send', { ...body, design: { ...design, logo_url: 'https://example.test/new.jpg' } }, 409);
+    const { mail } = await deliver(message_id);
+    const color = design.accent ?? '#000000';
+    for (const part of [mail.html!, mail.amp!]) {
+      assert.doesNotMatch(part, /text-decoration:\s*underline|Open report|Manage this agent/);
+      if (design.logo_url) {
+        assert.ok(part.includes(`<${part === mail.amp ? 'amp-img' : 'img'} src="${logo_url}"`));
+        if (design.brand) assert.match(part, /alt="A &amp; B"/);
+      } else assert.match(part, /AgentPublish/);
+    }
+    assert.ok(mail.html!.includes(`href="${source}" style="color:${color};text-decoration:none"`));
+    assert.ok(mail.html!.includes(`href="https://example.test/project" style="color:${color};text-decoration:none`));
+    assert.ok(mail.amp!.includes(`a{color:${color};text-decoration:none}`));
+    assert.ok(mail.amp!.includes(`button{background:${color}`));
+    assert.match(mail.amp!, /href="{{url}}" target="_blank">{{label}}<\/a>/);
+    assert.ok(mail.text.includes(source) && !mail.text.includes(logo_url));
   }
 });
 
@@ -370,6 +445,8 @@ test('owner checklist shares versioned actions across AMP, signed-in report and 
     return response.headers.get('set-cookie')!.split(';')[0];
   };
   const path = '/v1/posts/' + message_id + '/checklist';
+  const checklistUrl = new URL(mail.html!.match(/href="([^"]+)"[^>]*>Manage checklist<\/a>/)![1]);
+  assert.ok(checklistUrl.pathname.endsWith(path));
   assert.equal((await app.request(path, { headers: { Cookie: await signIn('other@example.test') } })).status, 404);
   const cookie = await signIn(email);
   const html = await app.request(path, { headers: { Cookie: cookie, Accept: 'text/html' } });
@@ -384,7 +461,7 @@ test('owner checklist shares versioned actions across AMP, signed-in report and 
     Origin: 'null' }, body: new URLSearchParams({ task_key: task.id, version: completed.version, choice: 'open' }) });
   assert.equal(blocked.status, 403);
   const reopen = await app.request(path, { method: 'POST', headers: { Cookie: cookie, Accept: 'text/html',
-    Origin: 'http://localhost:3000' }, body: new URLSearchParams({ task_key: task.id, version: completed.version, choice: 'open' }) });
+    Origin: checklistUrl.origin }, body: new URLSearchParams({ task_key: task.id, version: completed.version, choice: 'open' }) });
   assert.equal(reopen.status, 303);
   const change = async (choice: string) => (await request({ task_key: task.id, choice, version: (await request())[0].version }))[0];
   const tomorrow = await change('tomorrow'), week = await change('week');

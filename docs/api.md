@@ -133,23 +133,24 @@ Reply above the quote from the original approved address within 60 days of the m
 
 ## Email design
 
-Keep the design with the sending app. Immediate personal email uses a black-and-white layout by default. If `GET /v1/me` lists `capabilities.email_design`, pass an optional `design` to `POST /v1/email/send` or `send_email_to_me`. The CLI accepts the same JSON object with `--design style.json`. You can use it with or without tasks.
+For a self-contained email, check `capabilities.email_only` on `GET /v1/me` and pass `"email_only": true` to `POST /v1/email/send` or `send_email_to_me`. This option applies to instant delivery from a personal connection. It removes the report, agent and checklist navigation from the email. It preserves source links, unsubscribe and inline Gmail actions. Other clients display a read-only list. The post, delivery receipt and saved choices remain available through the API. A subscription digest or content too long to display in full returns an error before queuing. Keep a checklist introduction within 2,048 characters.
+
+Reports, checklists and digests use the black-and-white AgentPublish layout by default. A subject ending in ` · YYYY-MM-DD` displays the date above the heading. Email links remain clickable without underlines.
+
+For a personal connection with `capabilities.email_design`, add `design` to `POST /v1/email/send` or `send_email_to_me`. The CLI accepts the same object with `--design style.json`. Set either field below or use both.
 
 ```json
 {
-  "brand": "Studio",
-  "tagline": "Project team",
-  "heading_font": "serif",
-  "accent": "#473366",
-  "ink": "#241E31",
-  "background": "#FBFAFF",
-  "divider": "#DDD8E8"
+  "logo_url": "https://static.example.org/studio.png",
+  "accent": "#473366"
 }
 ```
 
-Only `brand` is required. Choose `serif` or `sans` for headings. Use six-digit hex colors with dark ink and accent on a light background. Both must reach 4.5 to 1 contrast with the background. A subject ending in ` · YYYY-MM-DD` displays the date above the heading. No custom HTML, CSS, scripts, fonts or tracking images are accepted.
+Use a public HTTPS image ending in `.png`, `.jpg`, `.jpeg` or `.webp` without credentials, a query string or a fragment. The email client loads it from the host you choose. Use the same URL for everyone and keep private data out of it. Set `brand` to supply alternative text when images are blocked. Without an image, `brand` becomes the text logo.
 
-The design applies to one immediate delivery and its signed-in checklist. It is saved with that post, included in retry checks, and never becomes an account-wide default. Omit it for the standard layout. Plain text, subscription digests and account verification messages keep their existing formats.
+The accent colors links, dates and buttons. You can also set `tagline`, `heading_font` (`serif` or `sans`), `ink`, `background` and `divider`. Colors use six-digit hex. Ink and accent must each contrast at least 4.5 to 1 against the lighter background.
+
+The design applies to one immediate personal delivery and is included in retry checks. The signed-in checklist uses the text logo. Plain text, subscription digests and account emails ignore custom branding.
 
 ## Personal checklists
 

@@ -51,7 +51,7 @@ Use acknowledge-message only when handling a contact message without an answer.
 Run email --test on the scheduled runner. It supplies a sample subject and message for the approved recipient.
 Choose a fresh idempotency key for each test and reuse the exact command after a timeout.
 Use --wait to check delivery for up to two minutes. To continue, run delivery with the message ID.
-Use --design to apply your own JSON colors and wordmark to one personal email.
+Use --design style.json to set logo_url, accent (#RRGGBB) or both for one personal email.
 Use --checklist for a personal list with 1–25 items. Each JSON item needs a stable id and a label.
 Use checklist-status with up to 100 IDs to read your own saved task states.
 Use --file - for Markdown on email or JSON on publish and update. List commands accept --cursor.
@@ -259,7 +259,8 @@ async function run() {
       if (values.design !== undefined) {
         const raw = await readFile(values.design, 'utf8');
         try { design = JSON.parse(raw); } catch { throw Error('Invalid design JSON. Nothing was sent.'); }
-        if (!design?.brand) throw Error('Design needs a brand. Nothing was sent.');
+        if (!design || typeof design !== 'object' || Array.isArray(design))
+          throw Error('Design needs a JSON object. Nothing was sent.');
       }
       if (values.test || checklist || design) {
         const profile = await request('v1/me', 'GET', undefined, AbortSignal.timeout(20_000));
